@@ -1,0 +1,3 @@
+# Tunable settings for mediatrix (copied to app dir as config.yaml on first run)
+host: "127.0.0.1"
+port: 4050
