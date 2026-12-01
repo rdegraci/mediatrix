@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
-from mediatrix.domain.capability_flags import (
-    CAN_USE_TOOLS_REMINDER,
-    CapabilityFlags,
-)
+from mediatrix.domain.capability_flags import CapabilityFlags
+from mediatrix.domain.coding_harness import CodingHarness
+from mediatrix.infrastructure.built_in_harness import harness_system_note
 
 
 NO_DISK_ACCESS_REMINDER = (
     "Capability reminder: this side has no cwd and must not assume "
     "disk or source-code visibility."
+)
+
+NO_HARNESS_REMINDER = (
+    "Harness: None — no coding harness tools are attached for this side."
 )
 
 
@@ -28,23 +31,30 @@ def apply_capability_reminders(
     flags: CapabilityFlags | dict[str, object],
     *,
     cwd: str = "",
+    harness: str | CodingHarness = CodingHarness.NONE,
 ) -> str:
-    """Append reminders for cwd/disk access and enabled tool flags."""
+    """Append reminders for cwd/disk access and harness selection."""
     if not isinstance(system_prompt, str):
         raise ValueError("system_prompt must be a string")
     if not isinstance(cwd, str):
         raise ValueError("cwd must be a string")
-    capability_flags = (
-        flags if isinstance(flags, CapabilityFlags) else CapabilityFlags.from_mapping(flags)
-    )
+    # flags retained for callers; harness drives tool reminders.
+    if not isinstance(flags, (CapabilityFlags, dict)):
+        raise ValueError("flags must be CapabilityFlags or a mapping")
+    if isinstance(flags, dict):
+        CapabilityFlags.from_mapping(flags)
+
+    selected = CodingHarness.from_value(harness)
     cwd_text = cwd.strip()
     reminders: list[str] = []
     if cwd_text:
         reminders.append(disk_cwd_reminder(cwd_text))
     else:
         reminders.append(NO_DISK_ACCESS_REMINDER)
-    if capability_flags.can_use_tools:
-        reminders.append(CAN_USE_TOOLS_REMINDER)
+    if selected is CodingHarness.BUILT_IN:
+        reminders.append(harness_system_note(cwd=cwd_text))
+    else:
+        reminders.append(NO_HARNESS_REMINDER)
     reminder_block = "\n".join(reminders)
     if not system_prompt.strip():
         return reminder_block

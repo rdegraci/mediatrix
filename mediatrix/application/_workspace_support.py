@@ -146,7 +146,10 @@ def build_prepared_request(
         settings.get("capability_flags")  # type: ignore[arg-type]
     )
     cwd = str(settings.get("cwd", "") or "")
-    system_content = apply_capability_reminders(system_prompt, flags, cwd=cwd)
+    harness = str(settings.get("harness", "none") or "none")
+    system_content = apply_capability_reminders(
+        system_prompt, flags, cwd=cwd, harness=harness
+    )
 
     messages: list[dict[str, str]] = []
     if system_content.strip():

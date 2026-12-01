@@ -96,6 +96,19 @@ Each side has a **Working directory (cwd)** field in Settings.
 
 Disk access is gated by cwd (the old source-access checkbox is derived from it).
 
+## Harness
+
+Each side has a **Harness** dropdown:
+
+| Value | Behavior |
+| --- | --- |
+| None | No coding harness tools |
+| Built-In | On Send, runs a multi-round tool loop with budgeted context; tools are sandboxed to that side's cwd |
+
+Defaults: LLM A → None; LLM B (Developer) → Built-In. Built-In requires a non-empty cwd or Send fails.
+
+Built-In tools: `echo`, `list_dir`, `read_file`, `search` (rg then grep), `write_file`, `mkdir`. Tool chatter goes to Raw stream / session logs; the working panel gets the final reply only.
+
 ## Model providers
 
 Each side (LLM A / LLM B) has a **Provider** dropdown in Settings:

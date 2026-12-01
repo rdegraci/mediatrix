@@ -107,6 +107,7 @@ class ChatCompletionResult:
     content: str
     finish_reason: str | None = None
     raw: Mapping[str, Any] | None = None
+    tool_calls: tuple[Mapping[str, Any], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -163,7 +164,18 @@ def parse_completion_payload(body: Mapping[str, Any]) -> ChatCompletionResult:
     content = extract_message_content(message.get("content"))
     finish = first.get("finish_reason")
     finish_reason = finish if isinstance(finish, str) else None
-    return ChatCompletionResult(content=content, finish_reason=finish_reason, raw=dict(body))
+    raw_calls = message.get("tool_calls")
+    tool_calls: list[Mapping[str, Any]] = []
+    if isinstance(raw_calls, list):
+        for item in raw_calls:
+            if isinstance(item, Mapping):
+                tool_calls.append(dict(item))
+    return ChatCompletionResult(
+        content=content,
+        finish_reason=finish_reason,
+        raw=dict(body),
+        tool_calls=tuple(tool_calls),
+    )
 
 
 def parse_stream_data_payload(data: str) -> StreamChunk:

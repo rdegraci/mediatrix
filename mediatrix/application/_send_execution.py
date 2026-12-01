@@ -22,6 +22,7 @@ from mediatrix.application._workspace_support import StreamCaller, require_model
 from mediatrix.application.buffer_final_result import buffer_final_result
 from mediatrix.application.compose_payload import compose_payload, compose_user_text
 from mediatrix.application.record_last_sent import record_last_sent
+from mediatrix.application.run_harness_turn import run_harness_turn
 from mediatrix.domain.compose_mode import ComposeMode
 from mediatrix.domain.conversation_turn import ConversationTurn
 from mediatrix.domain.generation_status import begin_generation
@@ -30,6 +31,7 @@ from mediatrix.domain.model_role import ResponseDisplayPreference
 from mediatrix.domain.send_direction import SendDirection
 from mediatrix.domain.working_artifact import WorkingArtifact
 from mediatrix.infrastructure.artifact_store import ArtifactStore
+from mediatrix.infrastructure.built_in_harness import harness_enabled
 from mediatrix.infrastructure.history_store import HistoryStore
 from mediatrix.infrastructure.session_store import SessionStore
 from mediatrix.infrastructure.settings_store import SettingsStore
@@ -73,32 +75,51 @@ async def execute_send(
     )
 
     try:
-        if model_caller is None and stream_caller is None:
-            try:
-                model_caller, stream_caller = require_model_transport()
-            except RuntimeError:
-                from mediatrix.infrastructure.provider_clients import (
-                    provider_stream_caller,
-                )
-
-                stream_caller = provider_stream_caller(
-                    str(settings.get("provider", "openai"))
-                )
         history = active_history.list_turns(target)
         composed = compose_user_text(source, message, mode)
-        prepared = compose_payload(
-            source, message, mode, target_settings=settings, history=history,
-            stream=stream_caller is not None,
-        )
         submitted_at = now()
         record_last_sent(target, submitted_at, store=active_session)
-        if stream_caller is not None:
-            events = await stream_caller(prepared)
-            reply = buffer_final_result(list(events), buffer=StreamBuffer(), side=target)
+
+        # Prefer an explicitly injected caller (tests / custom wiring) over harness.
+        explicit_transport = model_caller is not None or stream_caller is not None
+        if harness_enabled(settings) and not explicit_transport:
+            reply, harness_events = run_harness_turn(
+                settings=settings,
+                history=history,
+                composed_user_text=composed,
+            )
+            buffer_final_result(
+                harness_events, buffer=StreamBuffer(), side=target
+            )
         else:
-            if model_caller is None:
-                raise RuntimeError("No model caller configured")
-            reply = await model_caller(prepared)
+            if model_caller is None and stream_caller is None:
+                try:
+                    model_caller, stream_caller = require_model_transport()
+                except RuntimeError:
+                    from mediatrix.infrastructure.provider_clients import (
+                        provider_stream_caller,
+                    )
+
+                    stream_caller = provider_stream_caller(
+                        str(settings.get("provider", "openai"))
+                    )
+            prepared = compose_payload(
+                source,
+                message,
+                mode,
+                target_settings=settings,
+                history=history,
+                stream=stream_caller is not None,
+            )
+            if stream_caller is not None:
+                events = await stream_caller(prepared)
+                reply = buffer_final_result(
+                    list(events), buffer=StreamBuffer(), side=target
+                )
+            else:
+                if model_caller is None:
+                    raise RuntimeError("No model caller configured")
+                reply = await model_caller(prepared)
         if not isinstance(reply, str):
             raise TypeError("model caller must return a string reply")
 

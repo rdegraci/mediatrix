@@ -8,14 +8,13 @@ import pytest
 
 from mediatrix.application.apply_capability_reminders import (
     NO_DISK_ACCESS_REMINDER,
+    NO_HARNESS_REMINDER,
     apply_capability_reminders,
     disk_cwd_reminder,
 )
 from mediatrix.application.compose_payload import compose_payload, compose_user_text
-from mediatrix.domain.capability_flags import (
-    CAN_USE_TOOLS_REMINDER,
-    CapabilityFlags,
-)
+from mediatrix.domain.capability_flags import CapabilityFlags
+from mediatrix.infrastructure.built_in_harness import harness_system_note
 from mediatrix.domain.compose_mode import ComposeMode
 from mediatrix.domain.conversation_turn import ConversationTurn
 from mediatrix.domain.mediation_message import MediationMessage
@@ -34,6 +33,7 @@ def _target_settings(**overrides: object) -> dict[str, object]:
         "system_prompt": "Be precise.",
         "model": "model-b",
         "cwd": "",
+        "harness": "none",
         "generation_parameters": {"temperature": 0.2, "max_tokens": 256},
         "capability_flags": {
             "has_source_code_access": False,
@@ -134,7 +134,7 @@ def test_compose_payload_uses_target_settings_only() -> None:
     assert "Architect / Critic" not in system["content"]
     assert "Critique thoroughly." not in system["content"]
     assert NO_DISK_ACCESS_REMINDER in system["content"]
-    assert CAN_USE_TOOLS_REMINDER not in system["content"]
+    assert NO_HARNESS_REMINDER in system["content"]
     assert prepared.messages[-1] == {
         "role": "user",
         "content": "left text\n\nplease implement",
@@ -144,6 +144,7 @@ def test_compose_payload_uses_target_settings_only() -> None:
 def test_compose_payload_includes_enabled_reminders_without_tools() -> None:
     target = _target_settings(
         cwd="/tmp/mediatrix-project",
+        harness="built_in",
         capability_flags={
             "has_source_code_access": True,
             "can_use_tools": True,
@@ -157,14 +158,14 @@ def test_compose_payload_includes_enabled_reminders_without_tools() -> None:
     )
     system = prepared.messages[0]["content"]
     assert disk_cwd_reminder("/tmp/mediatrix-project") in system
-    assert CAN_USE_TOOLS_REMINDER in system
-    assert "grants no tools" in system
+    assert harness_system_note(cwd="/tmp/mediatrix-project") in system
     assert prepared.messages[-1]["content"] == "go\n\nartifact"
 
 
 def test_compose_payload_omits_disabled_reminders() -> None:
     target = _target_settings(
         cwd="",
+        harness="none",
         capability_flags={
             "has_source_code_access": False,
             "can_use_tools": False,
@@ -178,7 +179,7 @@ def test_compose_payload_omits_disabled_reminders() -> None:
     )
     system = prepared.messages[0]["content"]
     assert NO_DISK_ACCESS_REMINDER in system
-    assert CAN_USE_TOOLS_REMINDER not in system
+    assert NO_HARNESS_REMINDER in system
     assert "may read files under cwd" not in system
 
 
@@ -186,30 +187,34 @@ def test_apply_capability_reminders_inclusion_and_omission() -> None:
     base = "Standing briefing."
     none = apply_capability_reminders(base, CapabilityFlags())
     assert NO_DISK_ACCESS_REMINDER in none
-    assert CAN_USE_TOOLS_REMINDER not in none
+    assert NO_HARNESS_REMINDER in none
 
     with_cwd = apply_capability_reminders(
         base,
         {"has_source_code_access": True, "can_use_tools": False},
         cwd="/repo",
+        harness="none",
     )
     assert disk_cwd_reminder("/repo") in with_cwd
-    assert CAN_USE_TOOLS_REMINDER not in with_cwd
+    assert NO_HARNESS_REMINDER in with_cwd
 
     both = apply_capability_reminders(
         base,
         CapabilityFlags(has_source_code_access=True, can_use_tools=True),
         cwd="/repo",
+        harness="built_in",
     )
-    assert both.endswith(CAN_USE_TOOLS_REMINDER)
     assert disk_cwd_reminder("/repo") in both
+    assert harness_system_note(cwd="/repo") in both
 
     reminders_only = apply_capability_reminders(
         "   ",
         CapabilityFlags(has_source_code_access=False, can_use_tools=False),
         cwd="",
+        harness="none",
     )
-    assert reminders_only == NO_DISK_ACCESS_REMINDER
+    assert NO_DISK_ACCESS_REMINDER in reminders_only
+    assert NO_HARNESS_REMINDER in reminders_only
 
 
 def test_standing_system_text_formats_role_description_prompt() -> None:

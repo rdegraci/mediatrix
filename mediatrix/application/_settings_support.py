@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from mediatrix.domain.capability_flags import CapabilityFlags
+from mediatrix.domain.coding_harness import CodingHarness
 from mediatrix.domain.llm_provider import LlmProvider
 from mediatrix.domain.model_role import (
     ModelRole,
@@ -31,6 +32,7 @@ _DEFAULT_BY_SIDE: dict[ModelSide, dict[str, Any]] = {
         "provider": LlmProvider.OPENAI.value,
         "model": "",
         "cwd": "",
+        "harness": CodingHarness.NONE.value,
         "generation_parameters": dict(_DEFAULT_GENERATION_PARAMETERS),
         "capability_flags": {
             "has_source_code_access": False,
@@ -45,10 +47,11 @@ _DEFAULT_BY_SIDE: dict[ModelSide, dict[str, Any]] = {
         "provider": LlmProvider.OPENAI.value,
         "model": "",
         "cwd": "",
+        "harness": CodingHarness.BUILT_IN.value,
         "generation_parameters": dict(_DEFAULT_GENERATION_PARAMETERS),
         "capability_flags": {
             "has_source_code_access": False,
-            "can_use_tools": False,
+            "can_use_tools": True,
         },
         "response_display": ResponseDisplayPreference.FINAL_RESULT_ONLY.value,
     },
@@ -91,6 +94,7 @@ def normalize_side_settings(settings: Mapping[str, Any]) -> dict[str, Any]:
         "provider",
         "model",
         "cwd",
+        "harness",
         "generation_parameters",
         "capability_flags",
         "response_display",
@@ -110,13 +114,17 @@ def normalize_side_settings(settings: Mapping[str, Any]) -> dict[str, Any]:
     raw_provider = settings.get("provider", LlmProvider.OPENAI.value)
     provider = LlmProvider.from_value(raw_provider)
     cwd = normalize_cwd(settings.get("cwd", ""))
+    harness = CodingHarness.from_value(
+        settings.get("harness", CodingHarness.NONE.value)
+    )
 
     generation_parameters = parse_generation_parameters(
         settings.get("generation_parameters", {})
     )
     raw_flags = dict(settings.get("capability_flags") or {})
-    # cwd is the disk-access gate: empty denies disk; set enables source access.
+    # cwd gates disk; Built-In harness enables tool use for that side.
     raw_flags["has_source_code_access"] = bool(cwd)
+    raw_flags["can_use_tools"] = harness.uses_tools
     flags = CapabilityFlags.from_mapping(raw_flags)
     response_display = parse_response_display(
         settings.get(
@@ -130,6 +138,7 @@ def normalize_side_settings(settings: Mapping[str, Any]) -> dict[str, Any]:
         "provider": provider.value,
         "model": model,
         "cwd": cwd,
+        "harness": harness.value,
         "generation_parameters": generation_parameters,
         "capability_flags": flags.to_mapping(),
         "response_display": response_display.value,

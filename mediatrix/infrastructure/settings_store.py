@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS side_settings (
     provider TEXT NOT NULL DEFAULT 'openai',
     model TEXT NOT NULL,
     cwd TEXT NOT NULL DEFAULT '',
+    harness TEXT NOT NULL DEFAULT 'none',
     generation_parameters TEXT NOT NULL,
     has_source_code_access INTEGER NOT NULL CHECK (has_source_code_access IN (0, 1)),
     can_use_tools INTEGER NOT NULL CHECK (can_use_tools IN (0, 1)),
@@ -53,6 +54,9 @@ class SettingsStore:
                 connection, "provider", "TEXT NOT NULL DEFAULT 'openai'"
             )
             _ensure_column(connection, "cwd", "TEXT NOT NULL DEFAULT ''")
+            _ensure_column(
+                connection, "harness", "TEXT NOT NULL DEFAULT 'none'"
+            )
             connection.commit()
 
     def get(self, side: ModelSide) -> dict[str, Any] | None:
@@ -62,8 +66,8 @@ class SettingsStore:
             row = connection.execute(
                 """
                 SELECT role_label, description, system_prompt, provider, model,
-                       cwd, generation_parameters, has_source_code_access,
-                       can_use_tools, response_display
+                       cwd, harness, generation_parameters,
+                       has_source_code_access, can_use_tools, response_display
                 FROM side_settings
                 WHERE side = ?
                 """,
@@ -81,14 +85,15 @@ class SettingsStore:
         flags = payload.get("capability_flags", {})
         provider = str(payload.get("provider", LlmProvider.OPENAI.value))
         cwd = str(payload.get("cwd", "") or "")
+        harness = str(payload.get("harness", "none") or "none")
         with self._connect() as connection:
             connection.execute(
                 """
                 INSERT INTO side_settings (
                     side, role_label, description, system_prompt, provider, model,
-                    cwd, generation_parameters, has_source_code_access, can_use_tools,
-                    response_display
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    cwd, harness, generation_parameters, has_source_code_access,
+                    can_use_tools, response_display
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(side) DO UPDATE SET
                     role_label = excluded.role_label,
                     description = excluded.description,
@@ -96,6 +101,7 @@ class SettingsStore:
                     provider = excluded.provider,
                     model = excluded.model,
                     cwd = excluded.cwd,
+                    harness = excluded.harness,
                     generation_parameters = excluded.generation_parameters,
                     has_source_code_access = excluded.has_source_code_access,
                     can_use_tools = excluded.can_use_tools,
@@ -109,6 +115,7 @@ class SettingsStore:
                     provider,
                     str(payload["model"]),
                     cwd,
+                    harness,
                     json.dumps(generation_parameters, sort_keys=True),
                     1 if flags.get("has_source_code_access") else 0,
                     1 if flags.get("can_use_tools") else 0,
@@ -149,6 +156,7 @@ def _row_to_mapping(row: sqlite3.Row) -> dict[str, Any]:
     keys = set(row.keys())
     provider = row["provider"] if "provider" in keys else LlmProvider.OPENAI.value
     cwd = row["cwd"] if "cwd" in keys else ""
+    harness = row["harness"] if "harness" in keys else "none"
     return {
         "role_label": row["role_label"],
         "description": row["description"],
@@ -156,6 +164,7 @@ def _row_to_mapping(row: sqlite3.Row) -> dict[str, Any]:
         "provider": str(provider or LlmProvider.OPENAI.value),
         "model": row["model"],
         "cwd": str(cwd or ""),
+        "harness": str(harness or "none"),
         "generation_parameters": json.loads(row["generation_parameters"]),
         "capability_flags": {
             "has_source_code_access": bool(row["has_source_code_access"]),

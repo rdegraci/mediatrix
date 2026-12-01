@@ -9,6 +9,7 @@ from typing import Any
 from mediatrix.application.load_settings import load_settings
 from mediatrix.application.reset_settings import reset_settings
 from mediatrix.application.save_settings import save_settings
+from mediatrix.domain.coding_harness import CodingHarness
 from mediatrix.domain.llm_provider import LlmProvider
 from mediatrix.domain.model_side import ModelSide
 
@@ -77,15 +78,28 @@ def _provider_options(selected: object) -> str:
     return "\n              ".join(options)
 
 
+def _harness_options(selected: object) -> str:
+    try:
+        current = CodingHarness.from_value(selected or CodingHarness.NONE.value)
+    except ValueError:
+        current = CodingHarness.NONE
+    options: list[str] = []
+    for harness in CodingHarness:
+        mark = " selected" if harness is current else ""
+        options.append(
+            f'<option value="{escape(harness.value)}"{mark}>'
+            f"{escape(harness.label)}</option>"
+        )
+    return "\n              ".join(options)
+
+
 def _render_side_form(side: ModelSide, settings: Mapping[str, Any]) -> str:
     side_key = side.value
     title = "LLM A" if side is ModelSide.A else "LLM B"
-    flags = settings.get("capability_flags", {})
     params = settings.get("generation_parameters", {})
     response_display = str(
         settings.get("response_display", "final_result_only")
     )
-    checked_tools = " checked" if flags.get("can_use_tools") else ""
     final_selected = (
         " selected" if response_display == "final_result_only" else ""
     )
@@ -133,6 +147,16 @@ def _render_side_form(side: ModelSide, settings: Mapping[str, Any]) -> str:
               Directory this LLM may view. Leave empty to deny disk access.
             </div>
           </div>
+          <div>
+            <label class="form-label" for="{side_key}-harness">Harness</label>
+            <select class="form-select" id="{side_key}-harness" name="harness">
+              {_harness_options(settings.get("harness"))}
+            </select>
+            <div class="form-text">
+              Built-In attaches the app coding harness (list_dir, read_file,
+              search, echo) scoped to cwd. None disables harness tools.
+            </div>
+          </div>
           <fieldset>
             <legend class="fs-6">Generation parameters</legend>
             <div class="row g-2">
@@ -154,20 +178,6 @@ def _render_side_form(side: ModelSide, settings: Mapping[str, Any]) -> str:
                        id="{side_key}-top_p" name="top_p"
                        value="{escape(str(params.get('top_p', 1.0)))}">
               </div>
-            </div>
-          </fieldset>
-          <fieldset>
-            <legend class="fs-6">Capability flags</legend>
-            <p class="form-text">
-              Disk access is controlled by cwd above. Tool flag is a reminder only.
-            </p>
-            <div class="form-check">
-              <input class="form-check-input" type="checkbox"
-                     id="{side_key}-can_use_tools"
-                     name="can_use_tools" value="1"{checked_tools}>
-              <label class="form-check-label" for="{side_key}-can_use_tools">
-                Can use tools
-              </label>
             </div>
           </fieldset>
           <div>

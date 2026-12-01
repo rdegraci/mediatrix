@@ -43,6 +43,7 @@ def _full_settings(**overrides: object) -> dict[str, object]:
         "provider": "openai",
         "model": "gpt-test",
         "cwd": "",
+        "harness": "none",
         "generation_parameters": {
             "temperature": 0.2,
             "max_tokens": 1024,
@@ -64,11 +65,18 @@ def test_defaults_are_final_result_only_for_both_sides(store: SettingsStore) -> 
         assert loaded["response_display"] == "final_result_only"
         assert loaded["provider"] == "openai"
         assert loaded["cwd"] == ""
-        flags = loaded["capability_flags"]
-        assert flags == {
-            "has_source_code_access": False,
-            "can_use_tools": False,
-        }
+        if side is ModelSide.A:
+            assert loaded["harness"] == "none"
+            assert loaded["capability_flags"] == {
+                "has_source_code_access": False,
+                "can_use_tools": False,
+            }
+        else:
+            assert loaded["harness"] == "built_in"
+            assert loaded["capability_flags"] == {
+                "has_source_code_access": False,
+                "can_use_tools": True,
+            }
 
 
 def test_cwd_gates_disk_access_flag(tmp_path: Path, store: SettingsStore) -> None:
@@ -81,6 +89,19 @@ def test_cwd_gates_disk_access_flag(tmp_path: Path, store: SettingsStore) -> Non
     with_cwd = normalize_side_settings(_full_settings(cwd=str(project)))
     assert with_cwd["cwd"] == str(project.resolve())
     assert with_cwd["capability_flags"]["has_source_code_access"] is True
+
+
+def test_harness_gates_tool_flag() -> None:
+    none = normalize_side_settings(_full_settings(harness="none"))
+    assert none["harness"] == "none"
+    assert none["capability_flags"]["can_use_tools"] is False
+
+    built_in = normalize_side_settings(_full_settings(harness="built_in"))
+    assert built_in["harness"] == "built_in"
+    assert built_in["capability_flags"]["can_use_tools"] is True
+
+    with pytest.raises(ValueError, match="harness"):
+        normalize_side_settings(_full_settings(harness="external"))
 
 
 def test_model_role_and_capability_validation() -> None:
@@ -133,6 +154,7 @@ def test_persistence_of_all_fields_across_store_reopen(tmp_path: Path) -> None:
         provider="xai",
         model="grok-test",
         cwd="",
+        harness="built_in",
         generation_parameters={"temperature": 0.4, "max_tokens": 2048, "top_p": 0.8},
         capability_flags={
             "has_source_code_access": False,
@@ -147,10 +169,11 @@ def test_persistence_of_all_fields_across_store_reopen(tmp_path: Path) -> None:
         provider="anthropic",
         model="claude-test",
         cwd=str(project),
+        harness="none",
         generation_parameters={"temperature": 0.1, "max_tokens": 512, "top_p": 1.0},
         capability_flags={
             "has_source_code_access": True,
-            "can_use_tools": True,
+            "can_use_tools": False,
         },
         response_display=ResponseDisplayPreference.FINAL_RESULT_ONLY.value,
     )
@@ -177,6 +200,7 @@ def test_side_specific_reset_leaves_other_side_unchanged(
         role_label="Custom B",
         model="model-b",
         cwd=str(project),
+        harness="built_in",
         response_display=ResponseDisplayPreference.LIVE_STREAM.value,
         capability_flags={
             "has_source_code_access": True,
@@ -228,7 +252,9 @@ def test_settings_page_renders_separate_ab_forms(store: SettingsStore) -> None:
     assert 'name="cwd"' in html
     assert "Working directory (cwd)" in html
     assert "Leave empty to deny disk access" in html
-    assert "Can use tools" in html
+    assert 'name="harness"' in html
+    assert ">Built-In<" in html
+    assert ">None<" in html
     assert "Save LLM A" in html
     assert "Reset LLM B to defaults" in html
     assert "Left Role" in html
