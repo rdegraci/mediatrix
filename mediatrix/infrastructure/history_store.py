@@ -46,13 +46,13 @@ class HistoryStore:
             connection.commit()
 
     def append(self, turn: ConversationTurn) -> ConversationTurn:
-        """Append a completed turn to the target side's ordered log."""
+        """Append a completed turn and return it with a stable store id."""
         side_key = turn.side.value
         created_at = turn.created_at
         if created_at.tzinfo is None:
             created_at = created_at.replace(tzinfo=timezone.utc)
         with self._connect() as connection:
-            connection.execute(
+            cursor = connection.execute(
                 """
                 INSERT INTO conversation_turns (side, submission, reply, created_at)
                 VALUES (?, ?, ?, ?)
@@ -60,7 +60,11 @@ class HistoryStore:
                 (side_key, turn.submission, turn.reply, created_at.isoformat()),
             )
             connection.commit()
-        return turn
+            raw_id = cursor.lastrowid
+            if raw_id is None:
+                raise RuntimeError("failed to assign conversation turn id")
+            turn_id = int(raw_id)
+        return turn.with_id(turn_id)
 
     def list_turns(self, side: ModelSide | str) -> list[ConversationTurn]:
         """Return the full ordered conversation log for one side only."""
@@ -68,7 +72,7 @@ class HistoryStore:
         with self._connect() as connection:
             rows = connection.execute(
                 """
-                SELECT side, submission, reply, created_at
+                SELECT id, side, submission, reply, created_at
                 FROM conversation_turns
                 WHERE side = ?
                 ORDER BY id ASC
@@ -86,9 +90,25 @@ class HistoryStore:
                     submission=str(row["submission"]),
                     reply=str(row["reply"]),
                     created_at=created,
+                    id=int(row["id"]),
                 )
             )
         return turns
+
+    def count(self, side: ModelSide | str | None = None) -> int:
+        """Return the number of stored turns, optionally for one side."""
+        with self._connect() as connection:
+            if side is None:
+                row = connection.execute(
+                    "SELECT COUNT(*) AS n FROM conversation_turns"
+                ).fetchone()
+            else:
+                side_key = ModelSide.from_value(side).value
+                row = connection.execute(
+                    "SELECT COUNT(*) AS n FROM conversation_turns WHERE side = ?",
+                    (side_key,),
+                ).fetchone()
+        return int(row["n"]) if row is not None else 0
 
     def close(self) -> None:
         return None
