@@ -1,10 +1,25 @@
-"""Last-sent timestamp stub."""
+"""Record when an explicit Send was submitted to a target side."""
 
-from datetime import datetime
+from __future__ import annotations
 
+from datetime import datetime, timezone
+
+from mediatrix.application._send_support import get_session_store
 from mediatrix.domain.model_side import ModelSide
+from mediatrix.infrastructure.session_store import SessionStore
 
 
-def record_last_sent(side: ModelSide, sent_at: datetime) -> None:
-    """Record the send timestamp for the selected side."""
-    raise NotImplementedError
+def record_last_sent(
+    side: ModelSide | str,
+    sent_at: datetime,
+    *,
+    store: SessionStore | None = None,
+) -> None:
+    """Record the send timestamp for the selected side on submission."""
+    model_side = ModelSide.from_value(side)
+    if not isinstance(sent_at, datetime):
+        raise ValueError("sent_at must be a datetime")
+    if sent_at.tzinfo is None:
+        sent_at = sent_at.replace(tzinfo=timezone.utc)
+    active_store = store if store is not None else get_session_store()
+    active_store.set_last_sent(model_side, sent_at)
