@@ -1,5 +1,171 @@
-"""Model settings page stub."""
+"""Settings page with separate A/B configuration forms."""
 
+from __future__ import annotations
+
+from collections.abc import Mapping
+from html import escape
+from typing import Any
+
+from mediatrix.application.load_settings import load_settings
+from mediatrix.application.reset_settings import reset_settings
+from mediatrix.application.save_settings import save_settings
+from mediatrix.domain.model_side import ModelSide
+from mediatrix.infrastructure.settings_store import SettingsStore
 
 class SettingsPage:
     """Represent the configuration page for models A and B."""
+
+    def __init__(self, store: SettingsStore | None = None) -> None:
+        self._store = store
+
+    def load(self) -> dict[str, Mapping[str, object]]:
+        """Load both sides through the application layer."""
+        return {
+            "a": load_settings(ModelSide.A, store=self._store),
+            "b": load_settings(ModelSide.B, store=self._store),
+        }
+
+    def save_side(self, side: ModelSide, settings: Mapping[str, object]) -> None:
+        """Persist one side without modifying the other."""
+        save_settings(side, settings, store=self._store)
+
+    def reset_side(self, side: ModelSide) -> None:
+        """Reset one side to defaults without modifying the other."""
+        reset_settings(side, store=self._store)
+
+    def render(self, settings: Mapping[str, Mapping[str, object]] | None = None) -> str:
+        """Render separate A/B forms for all persistent settings fields."""
+        payload = settings if settings is not None else self.load()
+        a_settings = payload.get("a") or load_settings(ModelSide.A, store=self._store)
+        b_settings = payload.get("b") or load_settings(ModelSide.B, store=self._store)
+        return (
+            "<!DOCTYPE html>\n"
+            '<html lang="en">\n'
+            "<head>\n"
+            '  <meta charset="utf-8">\n'
+            '  <meta name="viewport" content="width=device-width, initial-scale=1">\n'
+            "  <title>Mediatrix Settings</title>\n"
+            '  <link rel="stylesheet" href="/vendor/bootstrap/css/bootstrap.min.css">\n'
+            "</head>\n"
+            '<body class="p-4">\n'
+            '  <main class="container">\n'
+            '    <div class="d-flex justify-content-between align-items-center mb-4">\n'
+            "      <h1>Settings</h1>\n"
+            '      <a class="btn btn-outline-secondary" href="/">Back to workspace</a>\n'
+            "    </div>\n"
+            '    <div class="row g-4">\n'
+            f"      {_render_side_form(ModelSide.A, a_settings)}\n"
+            f"      {_render_side_form(ModelSide.B, b_settings)}\n"
+            "    </div>\n"
+            "  </main>\n"
+            '  <script src="/vendor/bootstrap/js/bootstrap.min.js"></script>\n'
+            "</body>\n"
+            "</html>\n"
+        )
+
+
+def _render_side_form(side: ModelSide, settings: Mapping[str, Any]) -> str:
+    side_key = side.value
+    title = "LLM A" if side is ModelSide.A else "LLM B"
+    flags = settings.get("capability_flags", {})
+    params = settings.get("generation_parameters", {})
+    response_display = str(
+        settings.get("response_display", "final_result_only")
+    )
+    checked_source = " checked" if flags.get("has_source_code_access") else ""
+    checked_tools = " checked" if flags.get("can_use_tools") else ""
+    final_selected = (
+        " selected" if response_display == "final_result_only" else ""
+    )
+    live_selected = " selected" if response_display == "live_stream" else ""
+
+    return f"""
+      <section class="col-md-6" data-settings-side="{escape(side_key)}">
+        <h2>{escape(title)}</h2>
+        <form method="post" action="/api/settings/{escape(side_key)}"
+              data-side="{escape(side_key)}" class="vstack gap-3">
+          <div>
+            <label class="form-label" for="{side_key}-role_label">Role label</label>
+            <input class="form-control" id="{side_key}-role_label" name="role_label"
+                   value="{escape(str(settings.get('role_label', '')))}" required>
+          </div>
+          <div>
+            <label class="form-label" for="{side_key}-description">Description</label>
+            <input class="form-control" id="{side_key}-description" name="description"
+                   value="{escape(str(settings.get('description', '')))}">
+          </div>
+          <div>
+            <label class="form-label" for="{side_key}-system_prompt">Standing prompt</label>
+            <textarea class="form-control" id="{side_key}-system_prompt"
+                      name="system_prompt" rows="6">{escape(str(settings.get('system_prompt', '')))}</textarea>
+          </div>
+          <div>
+            <label class="form-label" for="{side_key}-model">Model</label>
+            <input class="form-control" id="{side_key}-model" name="model"
+                   value="{escape(str(settings.get('model', '')))}">
+          </div>
+          <fieldset>
+            <legend class="fs-6">Generation parameters</legend>
+            <div class="row g-2">
+              <div class="col">
+                <label class="form-label" for="{side_key}-temperature">Temperature</label>
+                <input class="form-control" type="number" step="0.1" min="0" max="2"
+                       id="{side_key}-temperature" name="temperature"
+                       value="{escape(str(params.get('temperature', 0.7)))}">
+              </div>
+              <div class="col">
+                <label class="form-label" for="{side_key}-max_tokens">Max tokens</label>
+                <input class="form-control" type="number" min="1"
+                       id="{side_key}-max_tokens" name="max_tokens"
+                       value="{escape(str(params.get('max_tokens', 4096)))}">
+              </div>
+              <div class="col">
+                <label class="form-label" for="{side_key}-top_p">Top P</label>
+                <input class="form-control" type="number" step="0.01" min="0" max="1"
+                       id="{side_key}-top_p" name="top_p"
+                       value="{escape(str(params.get('top_p', 1.0)))}">
+              </div>
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend class="fs-6">Capability flags</legend>
+            <p class="form-text">Flags describe capabilities but grant none.</p>
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox"
+                     id="{side_key}-has_source_code_access"
+                     name="has_source_code_access" value="1"{checked_source}>
+              <label class="form-check-label" for="{side_key}-has_source_code_access">
+                Has source-code access
+              </label>
+            </div>
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox"
+                     id="{side_key}-can_use_tools"
+                     name="can_use_tools" value="1"{checked_tools}>
+              <label class="form-check-label" for="{side_key}-can_use_tools">
+                Can use tools
+              </label>
+            </div>
+          </fieldset>
+          <div>
+            <label class="form-label" for="{side_key}-response_display">
+              Response display preference
+            </label>
+            <select class="form-select" id="{side_key}-response_display"
+                    name="response_display">
+              <option value="final_result_only"{final_selected}>Final result only</option>
+              <option value="live_stream"{live_selected}>Live stream into panel</option>
+            </select>
+          </div>
+          <div class="d-flex gap-2">
+            <button type="submit" class="btn btn-primary"
+                    name="action" value="save">Save {escape(title)}</button>
+            <button type="submit" class="btn btn-outline-warning"
+                    formaction="/api/settings/{escape(side_key)}/reset"
+                    name="action" value="reset">
+              Reset {escape(title)} to defaults
+            </button>
+          </div>
+        </form>
+      </section>
+    """

@@ -1,5 +1,27 @@
-"""Model side stub."""
+"""Model side identity for the two primary workspace panes."""
+
+from __future__ import annotations
+
+from enum import Enum
 
 
-class ModelSide:
-    """Identify one of the workspace's two model sides, A or B."""
+class ModelSide(str, Enum):
+    """Identify LLM A (left) or LLM B (right)."""
+
+    A = "a"
+    B = "b"
+
+    @classmethod
+    def from_value(cls, value: object) -> ModelSide:
+        """Parse a side from a string or enum value."""
+        if isinstance(value, ModelSide):
+            return value
+        if isinstance(value, str):
+            normalized = value.strip().lower()
+            try:
+                return cls(normalized)
+            except ValueError as exc:
+                raise ValueError(
+                    f"Invalid model side {value!r}; expected 'a' or 'b'"
+                ) from exc
+        raise ValueError(f"Invalid model side {value!r}; expected 'a' or 'b'")
