@@ -1,32 +1,27 @@
+"""HTTP app entry used by the daemon.
+
+Delegates to the workspace FastAPI app in user_interface.fast_api_routes.
+"""
+
 from __future__ import annotations
 
 from pathlib import Path
 
 from fastapi import FastAPI
-from fastapi.staticfiles import StaticFiles
-from fastapi.templating import Jinja2Templates
-from starlette.requests import Request
-from starlette.responses import HTMLResponse
 
-WEB_ROOT = Path(__file__).resolve().parent / "web"
+from mediatrix.paths import data_dir
+from mediatrix.user_interface.fast_api_routes import WEB_ROOT
+from mediatrix.user_interface.fast_api_routes import create_app as build_workspace_app
 
 
-def create_app() -> FastAPI:
-    app = FastAPI(title="mediatrix")
-    templates = Jinja2Templates(directory=str(WEB_ROOT / "templates"))
-    app.mount(
-        "/vendor",
-        StaticFiles(directory=str(WEB_ROOT / "vendor")),
-        name="vendor",
-    )
-    app.mount(
-        "/static",
-        StaticFiles(directory=str(WEB_ROOT / "static")),
-        name="static",
-    )
+def create_app(*, data_root: Path | None = None, **kwargs) -> FastAPI:
+    """Build the Mediatrix workspace app.
 
-    @app.get("/", response_class=HTMLResponse)
-    async def index(request: Request) -> HTMLResponse:
-        return templates.TemplateResponse(request, "index.html")
+    When ``data_root`` is omitted, SQLite state is stored under the per-user
+    app data directory so daemon runs persist across restarts.
+    """
+    root = data_dir() if data_root is None else data_root
+    return build_workspace_app(data_root=root, **kwargs)
 
-    return app
+
+__all__ = ["WEB_ROOT", "create_app"]

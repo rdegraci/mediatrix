@@ -1,18 +1,19 @@
 from fastapi.testclient import TestClient
 
-from mediatrix.server import create_app, WEB_ROOT
+from mediatrix.server import WEB_ROOT, create_app
 
 
-def test_index_renders():
-    with TestClient(create_app()) as client:
+def test_index_renders_workspace(tmp_path):
+    with TestClient(create_app(data_root=tmp_path)) as client:
         response = client.get("/")
         assert response.status_code == 200
-        assert "mediatrix" in response.text
-        assert "Human-in-the-Middle Multi-LLM Collaboration" in response.text
+        assert "Mediatrix" in response.text
+        assert 'data-row="working-artifacts"' in response.text
+        assert 'id="workspace-error"' in response.text
 
 
-def test_static_and_vendor_assets():
-    with TestClient(create_app()) as client:
+def test_static_and_vendor_assets(tmp_path):
+    with TestClient(create_app(data_root=tmp_path)) as client:
         css = client.get("/static/app.css")
         assert css.status_code == 200
         bootstrap_css = client.get("/vendor/bootstrap/css/bootstrap.min.css")
