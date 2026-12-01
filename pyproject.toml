@@ -15,3 +15,6 @@ dev = ["pytest"]
 
 [tool.setuptools.packages.find]
 include = ["mediatrix", "mediatrix.*"]
+
+[tool.setuptools.package-data]
+mediatrix = ["web/static/*"]
