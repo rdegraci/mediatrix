@@ -1,1 +1,24 @@
-/* First-party styles for mediatrix */
+/* Workspace styling on top of vendored Bootstrap. */
+.artifact-text {
+  min-height: 16rem;
+  font-size: 0.9rem;
+}
+
+.artifact-text, .mediation-bar textarea {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.raw-stream-view pre, .raw-stream-events, .history-log pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.raw-stream-view pre, .raw-stream-events {
+  max-height: 12rem;
+  overflow: auto;
+}
+
+.history-log {
+  max-height: 24rem;
+  overflow: auto;
+}

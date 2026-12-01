@@ -9,9 +9,7 @@ from mediatrix.infrastructure.history_store import HistoryStore
 
 
 def load_history(
-    side: ModelSide | str,
-    *,
-    store: HistoryStore | None = None,
+    side: ModelSide | str, *, store: HistoryStore | None = None,
 ) -> list[ConversationTurn]:
     """Load the full ordered conversation history for the selected side."""
     model_side = ModelSide.from_value(side)

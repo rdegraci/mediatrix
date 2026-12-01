@@ -1,3 +1,5 @@
+"""Per-session debug logging under the app-dir logs/ directory."""
+
 from __future__ import annotations
 
 import logging
@@ -29,34 +31,27 @@ def get_logger() -> logging.Logger:
 
 
 def setup_session_logging(
-    *,
-    app_directory: Path | None = None,
-    level: int = logging.DEBUG,
-    console: bool = True,
+    *, app_directory: Path | None = None, level: int = logging.DEBUG, console: bool = True,
 ) -> Path:
     """DEBUG+ to a new session file; optional INFO+ on stderr."""
     global _SESSION_LOG_PATH
+    shutdown_logging()
     log_path = session_log_path(app_directory)
     logger = get_logger()
-    logger.handlers.clear()
     logger.setLevel(level)
     logger.propagate = False
-
     formatter = logging.Formatter(
-        fmt="%(asctime)s %(levelname)s [%(name)s] %(message)s",
-        datefmt="%Y-%m-%d %H:%M:%S",
+        fmt="%(asctime)s %(levelname)s [%(name)s] %(message)s", datefmt="%Y-%m-%d %H:%M:%S",
     )
     file_handler = logging.FileHandler(log_path, encoding="utf-8")
     file_handler.setLevel(logging.DEBUG)
     file_handler.setFormatter(formatter)
     logger.addHandler(file_handler)
-
     if console:
         console_handler = logging.StreamHandler(sys.stderr)
         console_handler.setLevel(logging.INFO)
         console_handler.setFormatter(logging.Formatter("%(message)s"))
         logger.addHandler(console_handler)
-
     _SESSION_LOG_PATH = log_path
     logger.debug("Session logging started: %s", log_path)
     return log_path
@@ -66,9 +61,9 @@ def shutdown_logging() -> Path | None:
     global _SESSION_LOG_PATH
     logger = get_logger()
     for handler in list(logger.handlers):
+        logger.removeHandler(handler)
         handler.flush()
         handler.close()
-        logger.removeHandler(handler)
     path = _SESSION_LOG_PATH
     _SESSION_LOG_PATH = None
     return path

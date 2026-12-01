@@ -1,36 +1,39 @@
-"""Thin FastAPI route boundary for pages and workspace API calls."""
+"""FastAPI boundary for workspace pages, persistence, and explicit Send."""
 
 from __future__ import annotations
 
+import asyncio
+import json
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+from mediatrix.application._settings_support import configure_settings_store
+from mediatrix.application._workspace_support import (
+    StreamCaller, configure_model_caller, configure_stream_caller,
+)
 from mediatrix.application.load_history import load_history
 from mediatrix.application.load_settings import load_settings
 from mediatrix.application.reset_settings import reset_settings
-from mediatrix.application.restore_artifact_from_history import (
-    restore_artifact_from_history,
-)
+from mediatrix.application.restore_artifact_from_history import restore_artifact_from_history
 from mediatrix.application.save_settings import save_settings
-from mediatrix.application.save_working_artifact import (
-    load_working_artifact,
-    save_working_artifact,
-)
+from mediatrix.application.save_working_artifact import load_working_artifact, save_working_artifact
 from mediatrix.application.send_to_a import send_to_a
 from mediatrix.application.send_to_b import send_to_b
 from mediatrix.application.toggle_raw_stream_view import toggle_raw_stream_view
 from mediatrix.domain.compose_mode import ComposeMode
-from mediatrix.domain.generation_status import (
-    DuplicateSubmissionError,
-    get_generation_status,
-)
+from mediatrix.domain.generation_status import DuplicateSubmissionError, get_generation_status
 from mediatrix.domain.history_selection import HistorySelection
 from mediatrix.domain.model_side import ModelSide
 from mediatrix.domain.working_artifact import WorkingArtifact
+from mediatrix.infrastructure.artifact_store import ArtifactStore
+from mediatrix.infrastructure.history_store import HistoryStore
+from mediatrix.infrastructure.session_store import SessionStore
+from mediatrix.infrastructure.settings_store import SettingsStore
 from mediatrix.user_interface.last_sent_label import LastSentLabel
 from mediatrix.user_interface.send_to_a_button import SendToAButton
 from mediatrix.user_interface.send_to_b_button import SendToBButton
@@ -44,258 +47,264 @@ class FastApiRoutes:
     """Represent the HTTP route boundary for pages and workspace API calls."""
 
     def __init__(self, app: FastAPI | None = None) -> None:
-        self.app = app or create_app()
+        self.app = app if app is not None else create_app()
 
 
-def create_app() -> FastAPI:
-    """Create the localhost FastAPI application with workspace and send routes."""
+def create_app(
+    *,
+    data_root: Path | None = None,
+    settings_store: SettingsStore | None = None,
+    session_store: SessionStore | None = None,
+    history_store: HistoryStore | None = None,
+    artifact_store: ArtifactStore | None = None,
+    stream_caller: StreamCaller | None = None,
+) -> FastAPI:
+    """Wire the localhost app; a data root makes SQLite state survive restart."""
+    if data_root is not None:
+        data_root.mkdir(parents=True, exist_ok=True)
+        settings_store = settings_store if settings_store is not None else SettingsStore(data_root / "settings.sqlite3")
+        session_store = session_store if session_store is not None else SessionStore(data_root / "session.sqlite3")
+        history_store = history_store if history_store is not None else HistoryStore(data_root / "history.sqlite3")
+        artifact_store = artifact_store if artifact_store is not None else ArtifactStore(data_root / "artifacts.sqlite3")
+    if settings_store is not None:
+        # SettingsPage also uses the shared settings loader when rendered directly.
+        configure_settings_store(settings_store)
     app = FastAPI(title="Mediatrix")
-    settings_page = SettingsPage()
-    send_a = SendToAButton()
-    send_b = SendToBButton()
-
-    static_dir = WEB_ROOT / "static"
-    if static_dir.is_dir():
-        app.mount("/static", StaticFiles(directory=static_dir), name="static")
+    for directory in ("static", "vendor"):
+        if (WEB_ROOT / directory).is_dir():
+            app.mount(f"/{directory}", StaticFiles(directory=WEB_ROOT / directory), name=directory)
 
     @app.get("/", response_class=HTMLResponse)
     def get_workspace() -> HTMLResponse:
-        # Load persisted A/B artifacts on each request so reloads reflect saves.
-        return HTMLResponse(WorkspacePage().render())
+        return HTMLResponse(WorkspacePage(artifact_store=artifact_store, session_store=session_store).render())
 
     @app.get("/settings", response_class=HTMLResponse)
     def get_settings_page() -> HTMLResponse:
-        return HTMLResponse(settings_page.render())
+        return HTMLResponse(SettingsPage().render())
 
     @app.get("/api/settings")
     def get_settings() -> dict[str, Any]:
-        return {
-            "a": dict(load_settings(ModelSide.A)),
-            "b": dict(load_settings(ModelSide.B)),
-        }
+        return {side.value: dict(load_settings(side, store=settings_store)) for side in (ModelSide.A, ModelSide.B)}
 
     @app.put("/api/settings")
     async def put_settings(request: Request) -> dict[str, Any]:
-        body = await request.json()
-        if not isinstance(body, dict):
-            raise HTTPException(status_code=400, detail="JSON object required")
+        body = await _json_object(request)
+        if not body or any(key not in ("a", "b") for key in body):
+            raise HTTPException(400, "Supply settings for side 'a' or 'b'")
+        if any(not isinstance(value, dict) for value in body.values()):
+            raise HTTPException(400, "Side settings must be JSON objects")
         updated: dict[str, Any] = {}
-        for key in ("a", "b"):
-            if key not in body:
-                continue
-            side = ModelSide.from_value(key)
+        for key, value in body.items():
+            side = _parse_side(key)
             try:
-                save_settings(side, body[key])
+                save_settings(side, value, store=settings_store)
             except ValueError as exc:
-                raise HTTPException(status_code=400, detail=str(exc)) from exc
-            updated[key] = dict(load_settings(side))
+                raise HTTPException(400, str(exc)) from exc
+            updated[key] = dict(load_settings(side, store=settings_store))
         return updated
 
-    @app.post("/api/settings/{side}")
-    async def post_settings_form(side: str, request: Request) -> RedirectResponse:
+    @app.post("/api/settings/reset/{side}")
+    def reset_settings_api(side: str) -> dict[str, Any]:
         model_side = _parse_side(side)
-        form = await request.form()
-        payload = _settings_from_form(form)
+        reset_settings(model_side, store=settings_store)
+        return {model_side.value: dict(load_settings(model_side, store=settings_store))}
+
+    @app.post("/api/settings/{side}")
+    async def save_settings_form(side: str, request: Request) -> RedirectResponse:
+        model_side = _parse_side(side)
         try:
-            save_settings(model_side, payload)
+            save_settings(model_side, _settings_from_form(await request.form()), store=settings_store)
         except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+            raise HTTPException(400, str(exc)) from exc
         return RedirectResponse(url="/settings", status_code=303)
 
     @app.post("/api/settings/{side}/reset")
-    def post_settings_reset(side: str) -> RedirectResponse:
-        reset_settings(_parse_side(side))
+    def reset_settings_form(side: str) -> RedirectResponse:
+        reset_settings_api(side)
         return RedirectResponse(url="/settings", status_code=303)
 
     @app.get("/api/generation/{side}")
-    def get_generation(side: str) -> dict[str, Any]:
+    def get_generation(side: str) -> dict[str, object]:
+        return get_generation_status(_parse_side(side)).to_mapping()
+
+    @app.get("/api/raw-stream/{side}")
+    def get_raw_stream(side: str) -> dict[str, Any]:
         status = get_generation_status(_parse_side(side))
-        return dict(status.to_mapping())
+        return {"events": status.raw_events}
 
     @app.put("/api/raw-stream/{side}")
-    async def put_raw_stream(side: str, request: Request) -> dict[str, Any]:
+    async def put_raw_stream(side: str, request: Request) -> dict[str, object]:
         model_side = _parse_side(side)
-        body = await request.json()
-        if not isinstance(body, dict) or "visible" not in body:
-            raise HTTPException(
-                status_code=400, detail="JSON object with 'visible' required"
-            )
-        status = toggle_raw_stream_view(model_side, bool(body["visible"]))
-        return dict(status.to_mapping())
-
-    @app.post(send_a.path)
-    async def post_send_a(request: Request) -> dict[str, Any]:
-        return await _handle_send(request, target=ModelSide.A)
-
-    @app.post(send_b.path)
-    async def post_send_b(request: Request) -> dict[str, Any]:
-        return await _handle_send(request, target=ModelSide.B)
+        body = await _json_object(request)
+        visible = body.get("visible")
+        if not isinstance(visible, bool):
+            raise HTTPException(400, "'visible' must be a boolean")
+        return toggle_raw_stream_view(model_side, visible).to_mapping()
 
     @app.get("/api/session/last-sent/{side}")
     def get_last_sent(side: str) -> dict[str, Any]:
         model_side = _parse_side(side)
-        label = LastSentLabel(model_side)
+        label = LastSentLabel(model_side, store=session_store)
         sent_at = label.sent_at()
-        return {
-            "side": model_side.value,
-            "last_sent_at": sent_at.isoformat() if sent_at else None,
-            "label": label.format(sent_at),
-        }
+        return {"side": model_side.value, "last_sent_at": sent_at.isoformat() if sent_at else None,
+                "label": label.format(sent_at)}
 
     @app.get("/api/artifacts/{side}")
     def get_artifact(side: str) -> dict[str, Any]:
         model_side = _parse_side(side)
-        artifact = load_working_artifact(model_side)
+        artifact = load_working_artifact(model_side, store=artifact_store)
         status = get_generation_status(model_side)
-        return {
-            "side": artifact.side.value,
-            "text": artifact.text,
-            "revision": artifact.revision,
-            "panel_text": status.panel_text,
-            "generation_phase": status.phase.value,
-        }
+        return {**_artifact_payload(artifact),
+                "panel_text": status.panel_text if status.is_generating else artifact.text,
+                "generation_phase": status.phase.value}
 
     @app.put("/api/artifacts/{side}")
     async def put_artifact(side: str, request: Request) -> dict[str, Any]:
         model_side = _parse_side(side)
-        body = await request.json()
-        if not isinstance(body, dict) or "text" not in body:
-            raise HTTPException(
-                status_code=400, detail="JSON object with 'text' required"
-            )
-        text = body["text"]
-        if not isinstance(text, str):
-            raise HTTPException(status_code=400, detail="text must be a string")
-        revision_raw = body.get("revision", 0)
-        if isinstance(revision_raw, bool) or not isinstance(revision_raw, int):
-            raise HTTPException(status_code=400, detail="revision must be an int")
+        body = await _json_object(request)
+        if get_generation_status(model_side).is_generating:
+            raise HTTPException(409, "The target side is generating")
         try:
             artifact = save_working_artifact(
-                model_side,
-                text,
-                revision=revision_raw,
+                model_side, body.get("text"), revision=body.get("revision", 0), store=artifact_store,
             )
         except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        return {
-            "side": artifact.side.value,
-            "text": artifact.text,
-            "revision": artifact.revision,
-        }
+            raise HTTPException(400, str(exc)) from exc
+        return _artifact_payload(artifact)
 
     @app.get("/api/history/{side}")
     def get_history(side: str) -> dict[str, Any]:
         model_side = _parse_side(side)
-        turns = load_history(model_side)
-        return {
-            "side": model_side.value,
-            "turns": [turn.to_mapping() for turn in turns],
-        }
+        turns = load_history(model_side, store=history_store)
+        return {"side": model_side.value, "turns": [turn.to_mapping() for turn in turns]}
 
     @app.post("/api/history/{side}/restore")
     async def post_history_restore(side: str, request: Request) -> dict[str, Any]:
         model_side = _parse_side(side)
+        body = await _json_object(request)
+        if get_generation_status(model_side).is_generating:
+            raise HTTPException(409, "The target side is generating")
+        body.setdefault("side", model_side.value)
         try:
-            body = await request.json()
+            selection = HistorySelection.from_mapping(body)
+            artifact = restore_artifact_from_history(
+                model_side, selection, history_store=history_store, artifact_store=artifact_store,
+            )
         except ValueError as exc:
-            raise HTTPException(status_code=400, detail="Valid JSON required") from exc
-        if not isinstance(body, dict):
-            raise HTTPException(status_code=400, detail="JSON object required")
-        payload = dict(body)
-        payload.setdefault("side", model_side.value)
+            raise HTTPException(400, str(exc)) from exc
+        return _artifact_payload(artifact)
+
+    async def run_send(body: dict[str, Any], target: ModelSide) -> dict[str, Any]:
+        source_text = body.get("source_text", "")
+        instruction = body.get("instruction", body.get("message", ""))
+        if not isinstance(source_text, str) or not isinstance(instruction, str):
+            raise HTTPException(400, "source_text and instruction must be strings")
         try:
-            selection = HistorySelection.from_mapping(payload)
-            if selection.side is not model_side:
-                raise ValueError(
-                    f"history selection side {selection.side.value!r} does not "
-                    f"match requested side {model_side.value!r}"
-                )
-            artifact = restore_artifact_from_history(model_side, selection)
+            mode = ComposeMode.from_value(body.get("compose_mode", ComposeMode.APPEND.value))
         except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        return {"side": artifact.side.value, "text": artifact.text}
+            raise HTTPException(400, str(exc)) from exc
+        source_side = ModelSide.B if target is ModelSide.A else ModelSide.A
+        send = send_to_a if target is ModelSide.A else send_to_b
+        try:
+            result = await send(
+                WorkingArtifact(source_side, source_text), instruction, mode,
+                settings_store=settings_store, session_store=session_store,
+                history_store=history_store, artifact_store=artifact_store,
+                stream_caller=stream_caller,
+            )
+        except DuplicateSubmissionError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except Exception as exc:
+            snapshot = get_generation_status(target).to_mapping()
+            raise HTTPException(502, detail={
+                "error": "Model request failed; see the local session log.",
+                "side": target.value, "generating": snapshot["is_generating"],
+                "phase": snapshot["phase"],
+            }) from exc
+        sent = get_last_sent(target.value)
+        return {**_artifact_payload(result), "last_sent": sent["label"],
+                "last_sent_at": sent["last_sent_at"], "generation_phase": "completed",
+                "panel_text": result.text}
+
+    @app.post(SendToAButton().path)
+    async def post_send_a(request: Request) -> dict[str, Any]:
+        return await run_send(await _json_object(request), ModelSide.A)
+
+    @app.post(SendToBButton().path)
+    async def post_send_b(request: Request) -> dict[str, Any]:
+        return await run_send(await _json_object(request), ModelSide.B)
+
+    @app.post("/api/send/{side}/stream")
+    async def post_send_stream(side: str, request: Request) -> StreamingResponse:
+        target = _parse_side(side)
+        body = await _json_object(request)
+
+        async def events() -> AsyncIterator[str]:
+            task = asyncio.create_task(run_send(body, target))
+            try:
+                while not task.done():
+                    done, _ = await asyncio.wait((task,), timeout=0.25)
+                    if not done:
+                        yield _sse({"event": "progress", "side": side, "phase": "generating"})
+                yield _sse({"event": "final", **task.result()})
+            except HTTPException as exc:
+                yield _sse({"event": "error", "status": exc.status_code, "detail": exc.detail})
+            finally:
+                if not task.done():
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+
+        return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
 
     return app
 
 
-async def _handle_send(request: Request, *, target: ModelSide) -> dict[str, Any]:
-    body = await request.json()
-    if not isinstance(body, dict):
-        raise HTTPException(status_code=400, detail="JSON object required")
+def _sse(payload: dict[str, Any]) -> str:
+    return f"data: {json.dumps(payload)}\n\n"
+
+
+async def _json_object(request: Request) -> dict[str, Any]:
     try:
-        source_text = str(body.get("source_text", ""))
-        instruction = str(body.get("instruction", body.get("message", "")))
-        compose_mode = ComposeMode.from_value(
-            body.get("compose_mode", ComposeMode.APPEND.value)
-        )
+        body = await request.json()
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(400, "Valid JSON required") from exc
+    if not isinstance(body, dict):
+        raise HTTPException(400, "JSON object required")
+    return body
 
-    # The request carries the current editor snapshot, including unsaved edits.
-    source_side = ModelSide.B if target is ModelSide.A else ModelSide.A
-    source = WorkingArtifact(side=source_side, text=source_text)
-    send = send_to_a if target is ModelSide.A else send_to_b
 
-    try:
-        result = await send(source, instruction, compose_mode)
-    except DuplicateSubmissionError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except Exception as exc:
-        failed = get_generation_status(target).to_mapping()
-        raise HTTPException(
-            status_code=502,
-            detail={
-                "error": str(exc),
-                "side": target.value,
-                "generating": failed["is_generating"],
-                "phase": failed["phase"],
-            },
-        ) from exc
-
-    label = LastSentLabel(target)
-    sent_at = label.sent_at()
-    generation = get_generation_status(target)
-    return {
-        "side": result.side.value,
-        "text": result.text,
-        "last_sent": label.format(sent_at),
-        "last_sent_at": sent_at.isoformat() if sent_at is not None else None,
-        "generation_phase": generation.phase.value,
-    }
+def _artifact_payload(artifact: WorkingArtifact) -> dict[str, Any]:
+    return {"side": artifact.side.value, "text": artifact.text, "revision": artifact.revision}
 
 
 def _parse_side(side: str) -> ModelSide:
     try:
         return ModelSide.from_value(side)
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(404, str(exc)) from exc
 
 
 def _settings_from_form(form: Any) -> dict[str, Any]:
-    def _number(name: str, default: float | int) -> float | int:
+    def number(name: str, default: float | int) -> float | int:
         raw = form.get(name)
         if raw is None or raw == "":
             return default
-        if name == "max_tokens":
-            return int(str(raw))
-        return float(str(raw))
+        return int(str(raw)) if name == "max_tokens" else float(str(raw))
 
     return {
         "role_label": str(form.get("role_label", "")),
         "description": str(form.get("description", "")),
         "system_prompt": str(form.get("system_prompt", "")),
         "model": str(form.get("model", "")),
-        "generation_parameters": {
-            "temperature": _number("temperature", 0.7),
-            "max_tokens": _number("max_tokens", 4096),
-            "top_p": _number("top_p", 1.0),
-        },
-        "capability_flags": {
-            "has_source_code_access": form.get("has_source_code_access") is not None,
-            "can_use_tools": form.get("can_use_tools") is not None,
-        },
+        "generation_parameters": {"temperature": number("temperature", 0.7),
+                                  "max_tokens": number("max_tokens", 4096),
+                                  "top_p": number("top_p", 1.0)},
+        "capability_flags": {"has_source_code_access": form.get("has_source_code_access") is not None,
+                             "can_use_tools": form.get("can_use_tools") is not None},
         "response_display": str(form.get("response_display", "final_result_only")),
     }
 
 
 app = create_app()
+
+__all__ = ["FastApiRoutes", "WEB_ROOT", "app", "configure_model_caller", "configure_stream_caller", "create_app"]

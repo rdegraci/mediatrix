@@ -1,4 +1,4 @@
-"""Persist the edited working artifact for one side without sending."""
+"""Load and persist working artifacts without submitting to a model."""
 
 from __future__ import annotations
 
@@ -15,11 +15,7 @@ def save_working_artifact(
     revision: int | None = None,
     store: ArtifactStore | None = None,
 ) -> WorkingArtifact:
-    """Persist the edited working artifact for the selected side.
-
-    Does not call a model, append history, or record last-sent. Blank and
-    multiline text round-trip exactly.
-    """
+    """Persist the current edit; leave history and Last-sent unchanged."""
     model_side = ModelSide.from_value(side)
     if isinstance(artifact, WorkingArtifact):
         if artifact.side is not model_side:
@@ -30,29 +26,16 @@ def save_working_artifact(
         text = artifact.text
         saved_revision = artifact.revision if revision is None else revision
     else:
-        if not isinstance(artifact, str):
-            raise ValueError("artifact must be a WorkingArtifact or string")
         text = artifact
         saved_revision = 0 if revision is None else revision
-
-    if not isinstance(saved_revision, int) or isinstance(saved_revision, bool):
-        raise ValueError("revision must be an int")
-    if saved_revision < 0:
-        raise ValueError("revision must be >= 0")
-
     active = store if store is not None else get_artifact_store()
     return active.put(model_side, text, revision=saved_revision)
 
 
 def load_working_artifact(
-    side: ModelSide | str,
-    *,
-    store: ArtifactStore | None = None,
+    side: ModelSide | str, *, store: ArtifactStore | None = None,
 ) -> WorkingArtifact:
     """Load the persisted working artifact for a side (empty text if unset)."""
     model_side = ModelSide.from_value(side)
     active = store if store is not None else get_artifact_store()
-    stored = active.get_artifact(model_side)
-    if stored is None:
-        return WorkingArtifact(side=model_side, text="", revision=0)
-    return stored
+    return active.get_artifact(model_side) or WorkingArtifact(side=model_side, text="")

@@ -1,59 +1,63 @@
-"""Main workspace page with paired artifact panels and mediation controls."""
+"""Main workspace: paired artifacts, mediation controls, and stream inspection."""
 
 from __future__ import annotations
 
 from mediatrix.application.save_working_artifact import load_working_artifact
 from mediatrix.domain.model_side import ModelSide
+from mediatrix.infrastructure.artifact_store import ArtifactStore
+from mediatrix.infrastructure.session_store import SessionStore
 from mediatrix.user_interface.artifact_panel_a import ArtifactPanelA
 from mediatrix.user_interface.artifact_panel_b import ArtifactPanelB
 from mediatrix.user_interface.mediation_bar import MediationBar
 
 
 class WorkspacePage:
-    """Represent the main workspace and its mediation controls."""
-
-    def __init__(
-        self,
-        *,
-        panel_a: ArtifactPanelA | None = None,
-        panel_b: ArtifactPanelB | None = None,
-        mediation_bar: MediationBar | None = None,
-    ) -> None:
+    def __init__(self, *, panel_a: ArtifactPanelA | None = None, panel_b: ArtifactPanelB | None = None,
+                 mediation_bar: MediationBar | None = None, artifact_store: ArtifactStore | None = None,
+                 session_store: SessionStore | None = None) -> None:
         if panel_a is None:
-            loaded_a = load_working_artifact(ModelSide.A)
-            panel_a = ArtifactPanelA(text=loaded_a.text, revision=loaded_a.revision)
+            a = load_working_artifact(ModelSide.A, store=artifact_store)
+            panel_a = ArtifactPanelA(text=a.text, revision=a.revision)
         if panel_b is None:
-            loaded_b = load_working_artifact(ModelSide.B)
-            panel_b = ArtifactPanelB(text=loaded_b.text, revision=loaded_b.revision)
+            b = load_working_artifact(ModelSide.B, store=artifact_store)
+            panel_b = ArtifactPanelB(text=b.text, revision=b.revision)
         self.panel_a = panel_a
         self.panel_b = panel_b
         self.mediation_bar = mediation_bar if mediation_bar is not None else MediationBar()
+        self._session_store = session_store
 
-    def render(self) -> str:
-        """Render the three-row workspace shell with generation UI wired in."""
-        return (
-            "<!DOCTYPE html>\n"
-            '<html lang="en">\n'
-            "<head>\n"
-            '  <meta charset="utf-8">\n'
-            '  <meta name="viewport" content="width=device-width, initial-scale=1">\n'
-            "  <title>Mediatrix</title>\n"
-            '  <link rel="stylesheet" href="/vendor/bootstrap/css/bootstrap.min.css">\n'
-            "</head>\n"
-            '<body class="p-4">\n'
-            '  <main class="container-fluid">\n'
-            '    <div class="d-flex justify-content-between align-items-center mb-3">\n'
-            "      <h1>Mediatrix</h1>\n"
-            '      <a class="btn btn-outline-secondary" href="/settings">Settings</a>\n'
-            "    </div>\n"
-            '    <div class="row g-3 mb-4" data-row="working-artifacts">\n'
-            f'      <div class="col-md-6">{self.panel_a.render()}</div>\n'
-            f'      <div class="col-md-6">{self.panel_b.render()}</div>\n'
-            "    </div>\n"
-            f"    {self.mediation_bar.render()}\n"
-            "  </main>\n"
-            '  <script src="/vendor/bootstrap/js/bootstrap.min.js"></script>\n'
-            '  <script src="/static/workspace_artifacts.js"></script>\n'
-            "</body>\n"
-            "</html>\n"
-        )
+    def render(self, *, text_a: str | None = None, text_b: str | None = None) -> str:
+        store = self._session_store
+        return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mediatrix</title>
+  <link rel="stylesheet" href="/vendor/bootstrap/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/static/app.css">
+  <script defer src="/vendor/bootstrap/js/bootstrap.min.js"></script>
+  <script defer src="/static/app.js"></script>
+</head>
+<body class="p-4">
+  <main class="container-fluid">
+    <header class="d-flex justify-content-between align-items-center mb-3">
+      <h1>Mediatrix</h1>
+      <details class="workspace-menu">
+        <summary class="btn btn-outline-secondary" id="gear-menu" aria-label="Settings menu">⚙</summary>
+        <a class="d-block mt-1" href="/settings">Settings</a>
+      </details>
+    </header>
+    <div class="row g-3 mb-4" data-row="working-artifacts">
+      <div class="col-md-6">{self.panel_a.render(text_a, session_store=store)}</div>
+      <div class="col-md-6">{self.panel_b.render(text_b, session_store=store)}</div>
+    </div>
+    {self.mediation_bar.render()}
+    <section class="row g-3 mt-2" data-row="stream-inspection" aria-label="Raw stream inspection">
+      <div class="col-md-6">{self.panel_a.render_stream()}</div>
+      <div class="col-md-6">{self.panel_b.render_stream()}</div>
+    </section>
+  </main>
+</body>
+</html>
+"""

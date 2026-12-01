@@ -5,16 +5,33 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "mediatrix"
 version = "0.1.0"
-description = "A local workspace for human-mediated conversations with two language models"
+description = "A local workspace for working with two language models in complementary roles"
 readme = "README.md"
 requires-python = ">=3.10"
-dependencies = ["fastapi", "uvicorn"]
+dependencies = ["fastapi", "uvicorn", "httpx", "python-multipart"]
 
 [project.optional-dependencies]
-dev = ["pytest"]
+dev = ["pytest", "pytest-asyncio", "mypy"]
 
 [tool.setuptools.packages.find]
 include = ["mediatrix", "mediatrix.*"]
 
 [tool.setuptools.package-data]
-mediatrix = ["web/static/*"]
+mediatrix = [
+  "web/static/*",
+  "web/vendor/bootstrap/VERSION",
+  "web/vendor/bootstrap/css/*",
+  "web/vendor/bootstrap/js/*",
+  "dot_env.example",
+  "config.yaml.example",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[tool.mypy]
+python_version = "3.10"
+packages = ["mediatrix"]
+ignore_missing_imports = true
+check_untyped_defs = true

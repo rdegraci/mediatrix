@@ -182,7 +182,7 @@ def test_settings_page_renders_separate_ab_forms(store: SettingsStore) -> None:
         _full_settings(role_label="Right Role", model="model-b"),
         store=store,
     )
-    html = SettingsPage(store=store).render()
+    html = SettingsPage().render()
 
     assert 'data-settings-side="a"' in html
     assert 'data-settings-side="b"' in html

@@ -18,24 +18,14 @@ def restore_artifact_from_history(
     history_store: HistoryStore | None = None,
     artifact_store: ArtifactStore | None = None,
 ) -> WorkingArtifact:
-    """Copy an explicitly selected message or range into that side's artifact.
-
-    Validates the selection through the Domain. Persists into the same side's
-    working artifact only. Does not send to a model and does not mutate history.
-    """
+    """Restore a same-side message or range without sending or mutating history."""
     model_side = ModelSide.from_value(side)
-    parsed = (
-        selection
-        if isinstance(selection, HistorySelection)
-        else HistorySelection.from_mapping(selection)
-    )
+    parsed = selection if isinstance(selection, HistorySelection) else HistorySelection.from_mapping(selection)
     active_history = history_store if history_store is not None else get_history_store()
-    turns = active_history.list_turns(model_side)
-    text = parsed.extract_text(turns, expected_side=model_side)
-    artifact = WorkingArtifact(side=model_side, text=text)
-    save_working_artifact(
-        model_side,
-        artifact,
-        store=artifact_store if artifact_store is not None else get_artifact_store(),
+    text = parsed.extract_text(active_history.list_turns(model_side), expected_side=model_side)
+    active_artifacts = artifact_store if artifact_store is not None else get_artifact_store()
+    prior = active_artifacts.get_artifact(model_side)
+    return save_working_artifact(
+        model_side, text, store=active_artifacts,
+        revision=prior.revision + 1 if prior is not None else 0,
     )
-    return artifact

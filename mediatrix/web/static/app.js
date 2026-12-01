@@ -1,2 +1,233 @@
-/* First-party JS for mediatrix. Do not add third-party libraries except Bootstrap. */
+/* First-party workspace JS. No build step. */
 "use strict";
+
+(() => {
+  const sides = ["a", "b"];
+  const state = {};
+  const workspaceError = document.getElementById("workspace-error");
+  if (!workspaceError) return;
+
+  const panel = (side) => document.getElementById(`artifact-${side}`);
+  const json = (method, body) => ({
+    method, headers: {"Content-Type": "application/json"}, body: JSON.stringify(body),
+  });
+  async function request(path, options) {
+    const response = await fetch(path, options);
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const detail = data.detail;
+      throw new Error((typeof detail === "string" ? detail : detail?.error) || `Request failed (${response.status})`);
+    }
+    return data;
+  }
+
+  function setGenerating(side, active) {
+    const el = document.querySelector(`.generating-indicator[data-side="${side}"]`);
+    if (!el) return;
+    el.classList.toggle("d-none", !active);
+    el.classList.toggle("d-flex", active);
+    el.hidden = !active;
+    el.setAttribute("aria-hidden", String(!active));
+    el.setAttribute("role", "status");
+    el.textContent = active ? "Generating…" : "";
+  }
+
+  function applyArtifact(side, data) {
+    if (typeof data.text !== "string") throw new Error("Missing working artifact in response");
+    const el = panel(side);
+    el.value = data.text;
+    el.dataset.revision = String(data.revision ?? 0);
+    el.dataset.savedRevision = el.dataset.revision;
+  }
+
+  function queueSave(side) {
+    const el = panel(side);
+    const revision = Number(el.dataset.revision);
+    if (revision === Number(el.dataset.savedRevision) || state[side].busy) return;
+    const text = el.value;
+    state[side].saves = state[side].saves.catch(() => {}).then(async () => {
+      if (revision <= Number(el.dataset.savedRevision)) return;
+      await request(`/api/artifacts/${side}`, json("PUT", {text, revision}));
+      // A save ACK never writes to the editor.
+      el.dataset.savedRevision = String(revision);
+    });
+    state[side].saves.catch((error) => { workspaceError.textContent = error.message; });
+  }
+
+  function updateLabel(side, value) {
+    const el = document.querySelector(`.last-sent-label[data-side="${side}"]`);
+    if (el && value) el.textContent = value;
+  }
+
+  async function refreshRaw(side) {
+    const view = document.querySelector(`details.raw-stream-view[data-side="${side}"]`);
+    if (!view?.open) return;
+    const output = view.querySelector("pre, .raw-stream-events");
+    if (!output) return;
+    const {events} = await request(`/api/raw-stream/${side}`);
+    output.textContent = events.length ? events.map((event) => JSON.stringify(event)).join("\n") : "No stream events.";
+  }
+
+  async function withTarget(side, action) {
+    const current = state[side];
+    if (current.busy) return;
+    queueSave(side);
+    current.busy = true;
+    panel(side).readOnly = true;
+    document.getElementById(`send-to-${side}`).disabled = true;
+    try {
+      await current.saves;
+      await action();
+    } finally {
+      current.busy = false;
+      panel(side).readOnly = false;
+      document.getElementById(`send-to-${side}`).disabled = false;
+    }
+  }
+
+  async function send(button, target) {
+    // Capture the opposite editor and one-off framing at the explicit click.
+    const source = target === "a" ? "b" : "a";
+    const payload = {
+      source_text: panel(source).value,
+      instruction: document.getElementById("mediation-message").value,
+      compose_mode: document.querySelector('input[name="compose_mode"]:checked')?.value || "append",
+    };
+    workspaceError.textContent = "";
+    await withTarget(target, async () => {
+      const el = panel(target);
+      const prior = el.value;
+      let inFlight = true;
+      let polling = false;
+      setGenerating(target, true);
+      const timer = setInterval(async () => {
+        if (!inFlight || polling) return;
+        polling = true;
+        try {
+          const status = await request(`/api/generation/${target}`);
+          if (inFlight && status.is_generating && status.response_display === "live_stream" && status.answer_preview) {
+            el.value = status.answer_preview;
+          }
+          if (inFlight) {
+            const {label} = await request(`/api/session/last-sent/${target}`);
+            if (inFlight) updateLabel(target, label);
+            await refreshRaw(target);
+          }
+        } catch (_) {
+          // A failed inspection request does not affect the Send.
+        } finally {
+          polling = false;
+        }
+      }, 250);
+      try {
+        const result = await request(button.dataset.sendPath, json("POST", payload));
+        inFlight = false;
+        applyArtifact(target, result);
+        updateLabel(target, result.last_sent);
+      } catch (error) {
+        inFlight = false;
+        el.value = prior;
+        throw error;
+      } finally {
+        inFlight = false;
+        clearInterval(timer);
+        setGenerating(target, false);
+        request(`/api/session/last-sent/${target}`).then(({label}) => updateLabel(target, label)).catch(() => {});
+        refreshRaw(target).catch(() => {});
+      }
+    });
+  }
+
+  function renderHistory(log, messages) {
+    log.replaceChildren();
+    if (!messages.length) {
+      log.textContent = "No history yet.";
+      return;
+    }
+    for (const message of messages) {
+      const row = document.createElement("label");
+      row.className = "list-group-item list-group-item-action";
+      const check = document.createElement("input");
+      check.type = "checkbox";
+      check.value = message.id;
+      check.dataset.historyMessageId = message.id;
+      check.className = "form-check-input me-2";
+      const title = document.createElement("span");
+      title.className = "fw-semibold";
+      title.textContent = message.kind === "submission" ? "Submission" : "Reply";
+      const stamp = document.createElement("div");
+      stamp.className = "small text-secondary";
+      stamp.textContent = message.created_at;
+      const text = document.createElement("pre");
+      text.className = "mb-0 small mt-1";
+      text.textContent = message.text;
+      row.append(check, title, stamp, text);
+      log.append(row);
+    }
+  }
+
+  for (const side of sides) {
+    const editor = panel(side);
+    state[side] = {busy: false, saves: Promise.resolve()};
+    editor.addEventListener("input", () => {
+      editor.dataset.revision = String(Number(editor.dataset.revision) + 1);
+      queueSave(side);
+    });
+    const button = document.getElementById(`send-to-${side}`);
+    button.addEventListener("click", () => send(button, side).catch((error) => {
+      workspaceError.textContent = error.message;
+    }));
+
+    const modal = document.getElementById(`history-modal-${side}`);
+    const log = modal.querySelector("[data-history-log]");
+    const errorLabel = modal.querySelector("[data-history-error]");
+    const restore = modal.querySelector("[data-history-restore]");
+    modal.addEventListener("show.bs.modal", async () => {
+      restore.disabled = true;
+      errorLabel.textContent = "";
+      log.textContent = "Loading history…";
+      try {
+        const {turns} = await request(`/api/history/${side}`);
+        renderHistory(log, turns.flatMap((turn) => turn.messages || []));
+        restore.disabled = turns.length === 0;
+      } catch (error) {
+        log.textContent = "";
+        errorLabel.textContent = error.message;
+      }
+    });
+    restore.addEventListener("click", async () => {
+      errorLabel.textContent = "";
+      if (state[side].busy) {
+        errorLabel.textContent = "Wait for the current operation to finish.";
+        return;
+      }
+      const boxes = Array.from(log.querySelectorAll("input[data-history-message-id]"));
+      const indices = boxes.flatMap((box, index) => box.checked ? [index] : []);
+      if (!indices.length || indices.some((index, offset) => index !== indices[0] + offset)) {
+        errorLabel.textContent = "Select one message or a contiguous range.";
+        return;
+      }
+      restore.disabled = true;
+      try {
+        await withTarget(side, async () => {
+          const data = await request(`/api/history/${side}/restore`, json("POST", {
+            side, start_id: boxes[indices[0]].value, end_id: boxes[indices[indices.length - 1]].value,
+          }));
+          applyArtifact(side, data);
+          window.bootstrap?.Modal.getInstance(modal)?.hide();
+        });
+      } catch (error) {
+        errorLabel.textContent = error.message;
+      } finally {
+        restore.disabled = false;
+      }
+    });
+    const raw = document.querySelector(`details.raw-stream-view[data-side="${side}"]`);
+    if (raw) {
+      raw.open = false;
+      raw.addEventListener("toggle", () => refreshRaw(side).catch((error) => {
+        workspaceError.textContent = error.message;
+      }));
+    }
+  }
+})();

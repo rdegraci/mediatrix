@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 from mediatrix.domain.model_side import ModelSide
@@ -18,12 +19,9 @@ CREATE TABLE IF NOT EXISTS working_artifacts (
 
 
 class ArtifactStore:
-    """Persist and retrieve the current working artifact for each side."""
-
     def __init__(self, path: Path | str) -> None:
         self._path = Path(path)
-        if self._path.parent and not self._path.parent.exists():
-            self._path.parent.mkdir(parents=True, exist_ok=True)
+        self._path.parent.mkdir(parents=True, exist_ok=True)
         self._initialize()
 
     @property
@@ -36,72 +34,37 @@ class ArtifactStore:
         return connection
 
     def _initialize(self) -> None:
-        with self._connect() as connection:
+        with closing(self._connect()) as connection, connection:
             connection.execute(_SCHEMA)
-            columns = {
-                str(row["name"])
-                for row in connection.execute("PRAGMA table_info(working_artifacts)")
-            }
+            columns = {row["name"] for row in connection.execute("PRAGMA table_info(working_artifacts)")}
             if "revision" not in columns:
-                connection.execute(
-                    "ALTER TABLE working_artifacts "
-                    "ADD COLUMN revision INTEGER NOT NULL DEFAULT 0"
-                )
-            connection.commit()
+                connection.execute("ALTER TABLE working_artifacts ADD COLUMN revision INTEGER NOT NULL DEFAULT 0")
 
     def get(self, side: ModelSide | str) -> str | None:
-        """Return the persisted working text for a side, or None if unset."""
         artifact = self.get_artifact(side)
-        if artifact is None:
-            return None
-        return artifact.text
+        return artifact.text if artifact is not None else None
 
     def get_artifact(self, side: ModelSide | str) -> WorkingArtifact | None:
-        """Return the persisted artifact (exact text + revision), or None."""
-        side_key = ModelSide.from_value(side).value
-        with self._connect() as connection:
+        model_side = ModelSide.from_value(side)
+        with closing(self._connect()) as connection:
             row = connection.execute(
-                "SELECT text, revision FROM working_artifacts WHERE side = ?",
-                (side_key,),
+                "SELECT text, revision FROM working_artifacts WHERE side = ?", (model_side.value,),
             ).fetchone()
         if row is None:
             return None
-        return WorkingArtifact(
-            side=ModelSide.from_value(side_key),
-            text=str(row["text"]),
-            revision=int(row["revision"]),
-        )
+        return WorkingArtifact(model_side, str(row["text"]), int(row["revision"]))
 
-    def put(
-        self,
-        side: ModelSide | str,
-        text: str,
-        *,
-        revision: int = 0,
-    ) -> WorkingArtifact:
-        """Replace the working artifact for one side only.
-
-        Blank strings and embedded newlines are stored exactly as provided.
-        """
-        if not isinstance(text, str):
-            raise ValueError("artifact text must be a string")
-        if not isinstance(revision, int) or isinstance(revision, bool):
-            raise ValueError("revision must be an int")
-        if revision < 0:
-            raise ValueError("revision must be >= 0")
-        model_side = ModelSide.from_value(side)
-        with self._connect() as connection:
+    def put(self, side: ModelSide | str, text: str, *, revision: int = 0) -> WorkingArtifact:
+        artifact = WorkingArtifact.from_text(side, text, revision=revision)
+        with closing(self._connect()) as connection, connection:
             connection.execute(
                 """
                 INSERT INTO working_artifacts (side, text, revision) VALUES (?, ?, ?)
-                ON CONFLICT(side) DO UPDATE SET
-                    text = excluded.text,
-                    revision = excluded.revision
+                ON CONFLICT(side) DO UPDATE SET text = excluded.text, revision = excluded.revision
                 """,
-                (model_side.value, text, revision),
+                (artifact.side.value, artifact.text, artifact.revision),
             )
-            connection.commit()
-        return WorkingArtifact(side=model_side, text=text, revision=revision)
+        return artifact
 
     def close(self) -> None:
         return None
