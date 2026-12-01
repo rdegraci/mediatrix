@@ -1,4 +1,4 @@
-"""Model A artifact panel with editable local text for Send to B."""
+"""Model A's editable artifact panel and side-specific History control."""
 
 from __future__ import annotations
 
@@ -8,6 +8,8 @@ from mediatrix.domain.generation_status import GenerationStatus, get_generation_
 from mediatrix.domain.model_side import ModelSide
 from mediatrix.domain.working_artifact import WorkingArtifact
 from mediatrix.user_interface.generating_indicator import GeneratingIndicator
+from mediatrix.user_interface.history_modal import HistoryModal
+from mediatrix.user_interface.last_sent_label import LastSentLabel
 from mediatrix.user_interface.raw_stream_view import RawStreamView
 
 
@@ -78,7 +80,7 @@ class ArtifactPanelA:
         return self._artifact.for_opposite_send()
 
     def render(self, artifact_text: str | None = None) -> str:
-        """Render the editable panel with generating indicator and raw stream."""
+        """Render the editable panel with History above and Last-sent below."""
         status = self.status
         if artifact_text is not None:
             text = artifact_text
@@ -88,14 +90,22 @@ class ArtifactPanelA:
             text = status.panel_text
         indicator = GeneratingIndicator(self.side, status=status).render()
         raw = RawStreamView(self.side, status=status).render()
-        return (
-            f'<section class="artifact-panel" data-side="a">\n'
-            f'  <label class="form-label" for="artifact-a">LLM A</label>\n'
-            f"  {indicator}\n"
-            f'  <textarea class="form-control artifact-text" id="artifact-a" '
-            f'data-side="a" data-revision="{self.revision}" '
-            f'data-saved-revision="{self.revision}" '
-            f'rows="12">{escape(text)}</textarea>\n'
-            f"  {raw}\n"
-            f"</section>"
-        )
+        last_sent = LastSentLabel(self.side).render()
+        history_modal = HistoryModal(self.side).render()
+        return f"""
+<section class="artifact-panel" data-side="a">
+  <div class="d-flex justify-content-between align-items-center mb-2">
+    <label class="form-label mb-0" for="artifact-a">LLM A</label>
+    <button type="button" class="btn btn-sm btn-outline-secondary"
+            data-bs-toggle="modal" data-bs-target="#history-modal-a"
+            data-history-open="a">History</button>
+  </div>
+  {indicator}
+  <textarea class="form-control artifact-text" id="artifact-a"
+            data-side="a" data-revision="{self.revision}"
+            data-saved-revision="{self.revision}" rows="12">{escape(text)}</textarea>
+  {last_sent}
+  {raw}
+  {history_modal}
+</section>
+"""

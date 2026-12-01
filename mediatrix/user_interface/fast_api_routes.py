@@ -9,8 +9,12 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
+from mediatrix.application.load_history import load_history
 from mediatrix.application.load_settings import load_settings
 from mediatrix.application.reset_settings import reset_settings
+from mediatrix.application.restore_artifact_from_history import (
+    restore_artifact_from_history,
+)
 from mediatrix.application.save_settings import save_settings
 from mediatrix.application.save_working_artifact import (
     load_working_artifact,
@@ -24,6 +28,7 @@ from mediatrix.domain.generation_status import (
     DuplicateSubmissionError,
     get_generation_status,
 )
+from mediatrix.domain.history_selection import HistorySelection
 from mediatrix.domain.model_side import ModelSide
 from mediatrix.domain.working_artifact import WorkingArtifact
 from mediatrix.user_interface.last_sent_label import LastSentLabel
@@ -164,16 +169,51 @@ def create_app() -> FastAPI:
         revision_raw = body.get("revision", 0)
         if isinstance(revision_raw, bool) or not isinstance(revision_raw, int):
             raise HTTPException(status_code=400, detail="revision must be an int")
-        artifact = save_working_artifact(
-            model_side,
-            text,
-            revision=revision_raw,
-        )
+        try:
+            artifact = save_working_artifact(
+                model_side,
+                text,
+                revision=revision_raw,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {
             "side": artifact.side.value,
             "text": artifact.text,
             "revision": artifact.revision,
         }
+
+    @app.get("/api/history/{side}")
+    def get_history(side: str) -> dict[str, Any]:
+        model_side = _parse_side(side)
+        turns = load_history(model_side)
+        return {
+            "side": model_side.value,
+            "turns": [turn.to_mapping() for turn in turns],
+        }
+
+    @app.post("/api/history/{side}/restore")
+    async def post_history_restore(side: str, request: Request) -> dict[str, Any]:
+        model_side = _parse_side(side)
+        try:
+            body = await request.json()
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="Valid JSON required") from exc
+        if not isinstance(body, dict):
+            raise HTTPException(status_code=400, detail="JSON object required")
+        payload = dict(body)
+        payload.setdefault("side", model_side.value)
+        try:
+            selection = HistorySelection.from_mapping(payload)
+            if selection.side is not model_side:
+                raise ValueError(
+                    f"history selection side {selection.side.value!r} does not "
+                    f"match requested side {model_side.value!r}"
+                )
+            artifact = restore_artifact_from_history(model_side, selection)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"side": artifact.side.value, "text": artifact.text}
 
     return app
 
