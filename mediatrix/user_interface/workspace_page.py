@@ -43,10 +43,8 @@ class WorkspacePage:
   <main class="container-fluid">
     <header class="d-flex justify-content-between align-items-center mb-3">
       <h1>Mediatrix</h1>
-      <details class="workspace-menu">
-        <summary class="btn btn-outline-secondary" id="gear-menu" aria-label="Settings menu">⚙</summary>
-        <a class="d-block mt-1" href="/settings">Settings</a>
-      </details>
+      <a class="btn btn-outline-secondary" id="gear-menu" href="/settings"
+         aria-label="Open settings">⚙ Settings</a>
     </header>
     <div class="row g-3 mb-4" data-row="working-artifacts">
       <div class="col-md-6">{self.panel_a.render(text_a, session_store=store)}</div>

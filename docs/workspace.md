@@ -2,7 +2,7 @@
 
 From the project directory, install with `python -m pip install .` and run `python -m mediatrix`. The default bind is loopback (`127.0.0.1`); open `http://127.0.0.1:4050/` with the stock config. Keep the service on loopback: the local workspace is not a multi-user, authenticated server. FastAPI serves the Bootstrap and application assets from the installed package. No Node.js, npm, or frontend build is required.
 
-Use the gear menu to open Settings. To reset a side via the API, explicitly POST to `/api/settings/reset/a` or `/api/settings/reset/b`. The JSON Send endpoints return a completed result; POST `/api/send/{side}/stream` delivers SSE progress and a terminal `final` or `error` frame without submitting a second request to the model.
+Use the Settings control (gear) to open Settings. To reset a side via the API, explicitly POST to `/api/settings/reset/a` or `/api/settings/reset/b`. The JSON Send endpoints return a completed result; POST `/api/send/{side}/stream` delivers SSE progress and a terminal `final` or `error` frame without submitting a second request to the model.
 
 ## Verification
 
