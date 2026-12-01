@@ -77,7 +77,13 @@ async def execute_send(
             try:
                 model_caller, stream_caller = require_model_transport()
             except RuntimeError:
-                model_caller = get_model_caller()
+                from mediatrix.infrastructure.provider_clients import (
+                    provider_stream_caller,
+                )
+
+                stream_caller = provider_stream_caller(
+                    str(settings.get("provider", "openai"))
+                )
         history = active_history.list_turns(target)
         composed = compose_user_text(source, message, mode)
         prepared = compose_payload(

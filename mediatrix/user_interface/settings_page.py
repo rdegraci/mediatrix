@@ -9,6 +9,7 @@ from typing import Any
 from mediatrix.application.load_settings import load_settings
 from mediatrix.application.reset_settings import reset_settings
 from mediatrix.application.save_settings import save_settings
+from mediatrix.domain.llm_provider import LlmProvider
 from mediatrix.domain.model_side import ModelSide
 
 
@@ -61,6 +62,21 @@ class SettingsPage:
         )
 
 
+def _provider_options(selected: object) -> str:
+    try:
+        current = LlmProvider.from_value(selected or LlmProvider.OPENAI.value)
+    except ValueError:
+        current = LlmProvider.OPENAI
+    options: list[str] = []
+    for provider in LlmProvider:
+        mark = " selected" if provider is current else ""
+        options.append(
+            f'<option value="{escape(provider.value)}"{mark}>'
+            f"{escape(provider.label)}</option>"
+        )
+    return "\n              ".join(options)
+
+
 def _render_side_form(side: ModelSide, settings: Mapping[str, Any]) -> str:
     side_key = side.value
     title = "LLM A" if side is ModelSide.A else "LLM B"
@@ -97,9 +113,16 @@ def _render_side_form(side: ModelSide, settings: Mapping[str, Any]) -> str:
                       name="system_prompt" rows="6">{escape(str(settings.get('system_prompt', '')))}</textarea>
           </div>
           <div>
+            <label class="form-label" for="{side_key}-provider">Provider</label>
+            <select class="form-select" id="{side_key}-provider" name="provider">
+              {_provider_options(settings.get("provider"))}
+            </select>
+          </div>
+          <div>
             <label class="form-label" for="{side_key}-model">Model</label>
             <input class="form-control" id="{side_key}-model" name="model"
-                   value="{escape(str(settings.get('model', '')))}">
+                   value="{escape(str(settings.get('model', '')))}"
+                   placeholder="e.g. gpt-6-luna">
           </div>
           <fieldset>
             <legend class="fs-6">Generation parameters</legend>

@@ -295,6 +295,7 @@ def _settings_from_form(form: Any) -> dict[str, Any]:
         "role_label": str(form.get("role_label", "")),
         "description": str(form.get("description", "")),
         "system_prompt": str(form.get("system_prompt", "")),
+        "provider": str(form.get("provider", "openai")),
         "model": str(form.get("model", "")),
         "generation_parameters": {"temperature": number("temperature", 0.7),
                                   "max_tokens": number("max_tokens", 4096),

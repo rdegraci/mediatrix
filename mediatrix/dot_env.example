@@ -1,2 +1,7 @@
 # Secrets for mediatrix (copied to app dir as .env on first run)
+# Provider API keys — set the key(s) matching the providers you use in Settings.
+OPENAI_API_KEY=
+XAI_API_KEY=
+# ANTHROPIC_API_KEY=
+# Optional fallback used when a provider-specific key is unset:
 # API_KEY=

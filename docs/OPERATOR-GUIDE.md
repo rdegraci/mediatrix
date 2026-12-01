@@ -87,6 +87,20 @@ print the app dir path (no session log for this flag).
 The CLI/server prints `Log file: …` when a normal run **starts** and when it
 **exits**. LaunchAgent capture does not replace session logs.
 
+## Model providers
+
+Each side (LLM A / LLM B) has a **Provider** dropdown in Settings:
+
+| Provider | Chat Completions base URL | API key env var |
+| --- | --- | --- |
+| OpenAI | `https://api.openai.com/v1` | `OPENAI_API_KEY` |
+| xAI | `https://api.x.ai/v1` | `XAI_API_KEY` |
+| Anthropic | `https://api.anthropic.com/v1` | `ANTHROPIC_API_KEY` |
+
+Enter the provider’s model id in **Model** (for example `gpt-6-luna`). Keys live in
+the app-dir `.env` (seeded from `dot_env.example`). `API_KEY` is an optional
+fallback when a provider-specific key is unset.
+
 ## Front-end security policy
 
 - No Node, npm, yarn, pnpm, or JS bundlers

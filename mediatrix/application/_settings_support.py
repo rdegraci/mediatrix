@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from mediatrix.domain.capability_flags import CapabilityFlags
+from mediatrix.domain.llm_provider import LlmProvider
 from mediatrix.domain.model_role import (
     ModelRole,
     ResponseDisplayPreference,
@@ -27,6 +28,7 @@ _DEFAULT_BY_SIDE: dict[ModelSide, dict[str, Any]] = {
         "role_label": "Architect / Critic",
         "description": "Does not have source access",
         "system_prompt": "",
+        "provider": LlmProvider.OPENAI.value,
         "model": "",
         "generation_parameters": dict(_DEFAULT_GENERATION_PARAMETERS),
         "capability_flags": {
@@ -39,6 +41,7 @@ _DEFAULT_BY_SIDE: dict[ModelSide, dict[str, Any]] = {
         "role_label": "Developer",
         "description": "",
         "system_prompt": "",
+        "provider": LlmProvider.OPENAI.value,
         "model": "",
         "generation_parameters": dict(_DEFAULT_GENERATION_PARAMETERS),
         "capability_flags": {
@@ -83,6 +86,7 @@ def normalize_side_settings(settings: Mapping[str, Any]) -> dict[str, Any]:
         "description",
         "system_prompt",
         "standing_prompt",
+        "provider",
         "model",
         "generation_parameters",
         "capability_flags",
@@ -100,6 +104,9 @@ def normalize_side_settings(settings: Mapping[str, Any]) -> dict[str, Any]:
     if not isinstance(model, str):
         raise ValueError("model must be a string")
 
+    raw_provider = settings.get("provider", LlmProvider.OPENAI.value)
+    provider = LlmProvider.from_value(raw_provider)
+
     generation_parameters = parse_generation_parameters(
         settings.get("generation_parameters", {})
     )
@@ -113,6 +120,7 @@ def normalize_side_settings(settings: Mapping[str, Any]) -> dict[str, Any]:
 
     return {
         **role.to_mapping(),
+        "provider": provider.value,
         "model": model,
         "generation_parameters": generation_parameters,
         "capability_flags": flags.to_mapping(),

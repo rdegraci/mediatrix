@@ -40,6 +40,7 @@ def _full_settings(**overrides: object) -> dict[str, object]:
         "role_label": "Architect / Critic",
         "description": "Reviews designs",
         "system_prompt": "Stand as the architect.",
+        "provider": "openai",
         "model": "gpt-test",
         "generation_parameters": {
             "temperature": 0.2,
@@ -60,6 +61,7 @@ def test_defaults_are_final_result_only_for_both_sides(store: SettingsStore) -> 
     for side in (ModelSide.A, ModelSide.B):
         loaded = load_settings(side, store=store)
         assert loaded["response_display"] == "final_result_only"
+        assert loaded["provider"] == "openai"
         flags = loaded["capability_flags"]
         assert flags == {
             "has_source_code_access": False,
@@ -92,6 +94,9 @@ def test_model_role_and_capability_validation() -> None:
     with pytest.raises(ValueError, match="Unknown settings fields"):
         normalize_side_settings(_full_settings(extra_field="nope"))
 
+    with pytest.raises(ValueError, match="LLM provider"):
+        normalize_side_settings(_full_settings(provider="acme"))
+
 
 def test_capability_flags_provide_reminders_but_grant_none() -> None:
     flags = CapabilityFlags(has_source_code_access=True, can_use_tools=True)
@@ -109,7 +114,8 @@ def test_persistence_of_all_fields_across_store_reopen(tmp_path: Path) -> None:
         role_label="Generator",
         description="Drafts proposals",
         system_prompt="Be generative.",
-        model="local-large",
+        provider="xai",
+        model="grok-test",
         generation_parameters={"temperature": 0.4, "max_tokens": 2048, "top_p": 0.8},
         capability_flags={
             "has_source_code_access": False,
@@ -121,7 +127,8 @@ def test_persistence_of_all_fields_across_store_reopen(tmp_path: Path) -> None:
         role_label="Reviewer",
         description="Checks drafts",
         system_prompt="Be precise.",
-        model="cloud-small",
+        provider="anthropic",
+        model="claude-test",
         generation_parameters={"temperature": 0.1, "max_tokens": 512, "top_p": 1.0},
         capability_flags={
             "has_source_code_access": True,
@@ -189,6 +196,11 @@ def test_settings_page_renders_separate_ab_forms(store: SettingsStore) -> None:
     assert 'id="a-role_label"' in html
     assert 'id="b-role_label"' in html
     assert 'name="system_prompt"' in html
+    assert 'name="provider"' in html
+    assert 'name="model"' in html
+    assert ">OpenAI<" in html
+    assert ">xAI<" in html
+    assert ">Anthropic<" in html
     assert 'name="response_display"' in html
     assert "Has source-code access" in html
     assert "Can use tools" in html

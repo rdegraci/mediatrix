@@ -7,6 +7,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any, Mapping
 
+from mediatrix.domain.llm_provider import LlmProvider
 from mediatrix.domain.model_side import ModelSide
 
 _SCHEMA = """
@@ -15,6 +16,7 @@ CREATE TABLE IF NOT EXISTS side_settings (
     role_label TEXT NOT NULL,
     description TEXT NOT NULL,
     system_prompt TEXT NOT NULL,
+    provider TEXT NOT NULL DEFAULT 'openai',
     model TEXT NOT NULL,
     generation_parameters TEXT NOT NULL,
     has_source_code_access INTEGER NOT NULL CHECK (has_source_code_access IN (0, 1)),
@@ -46,6 +48,7 @@ class SettingsStore:
     def _initialize(self) -> None:
         with self._connect() as connection:
             connection.execute(_SCHEMA)
+            _ensure_provider_column(connection)
             connection.commit()
 
     def get(self, side: ModelSide) -> dict[str, Any] | None:
@@ -54,7 +57,7 @@ class SettingsStore:
         with self._connect() as connection:
             row = connection.execute(
                 """
-                SELECT role_label, description, system_prompt, model,
+                SELECT role_label, description, system_prompt, provider, model,
                        generation_parameters, has_source_code_access,
                        can_use_tools, response_display
                 FROM side_settings
@@ -72,18 +75,20 @@ class SettingsStore:
         payload = dict(settings)
         generation_parameters = payload.get("generation_parameters", {})
         flags = payload.get("capability_flags", {})
+        provider = str(payload.get("provider", LlmProvider.OPENAI.value))
         with self._connect() as connection:
             connection.execute(
                 """
                 INSERT INTO side_settings (
-                    side, role_label, description, system_prompt, model,
+                    side, role_label, description, system_prompt, provider, model,
                     generation_parameters, has_source_code_access, can_use_tools,
                     response_display
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(side) DO UPDATE SET
                     role_label = excluded.role_label,
                     description = excluded.description,
                     system_prompt = excluded.system_prompt,
+                    provider = excluded.provider,
                     model = excluded.model,
                     generation_parameters = excluded.generation_parameters,
                     has_source_code_access = excluded.has_source_code_access,
@@ -95,6 +100,7 @@ class SettingsStore:
                     str(payload["role_label"]),
                     str(payload["description"]),
                     str(payload["system_prompt"]),
+                    provider,
                     str(payload["model"]),
                     json.dumps(generation_parameters, sort_keys=True),
                     1 if flags.get("has_source_code_access") else 0,
@@ -119,11 +125,26 @@ class SettingsStore:
         return None
 
 
+def _ensure_provider_column(connection: sqlite3.Connection) -> None:
+    columns = {
+        str(row[1])
+        for row in connection.execute("PRAGMA table_info(side_settings)")
+    }
+    if "provider" not in columns:
+        connection.execute(
+            "ALTER TABLE side_settings "
+            "ADD COLUMN provider TEXT NOT NULL DEFAULT 'openai'"
+        )
+
+
 def _row_to_mapping(row: sqlite3.Row) -> dict[str, Any]:
+    keys = set(row.keys())
+    provider = row["provider"] if "provider" in keys else LlmProvider.OPENAI.value
     return {
         "role_label": row["role_label"],
         "description": row["description"],
         "system_prompt": row["system_prompt"],
+        "provider": str(provider or LlmProvider.OPENAI.value),
         "model": row["model"],
         "generation_parameters": json.loads(row["generation_parameters"]),
         "capability_flags": {
