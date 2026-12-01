@@ -10,9 +10,19 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from mediatrix.application.load_settings import load_settings
 from mediatrix.application.reset_settings import reset_settings
 from mediatrix.application.save_settings import save_settings
+from mediatrix.application.send_to_a import send_to_a
+from mediatrix.application.send_to_b import send_to_b
 from mediatrix.application.toggle_raw_stream_view import toggle_raw_stream_view
-from mediatrix.domain.generation_status import get_generation_status
+from mediatrix.domain.compose_mode import ComposeMode
+from mediatrix.domain.generation_status import (
+    DuplicateSubmissionError,
+    get_generation_status,
+)
 from mediatrix.domain.model_side import ModelSide
+from mediatrix.domain.working_artifact import WorkingArtifact
+from mediatrix.user_interface.last_sent_label import LastSentLabel
+from mediatrix.user_interface.send_to_a_button import SendToAButton
+from mediatrix.user_interface.send_to_b_button import SendToBButton
 from mediatrix.user_interface.settings_page import SettingsPage
 from mediatrix.user_interface.workspace_page import WorkspacePage
 
@@ -25,10 +35,12 @@ class FastApiRoutes:
 
 
 def create_app() -> FastAPI:
-    """Create the localhost FastAPI application with settings routes wired."""
+    """Create the localhost FastAPI application with workspace and send routes."""
     app = FastAPI(title="Mediatrix")
     settings_page = SettingsPage()
     workspace_page = WorkspacePage()
+    send_a = SendToAButton()
+    send_b = SendToBButton()
 
     @app.get("/", response_class=HTMLResponse)
     def get_workspace() -> HTMLResponse:
@@ -94,10 +106,72 @@ def create_app() -> FastAPI:
         status = toggle_raw_stream_view(model_side, bool(body["visible"]))
         return dict(status.to_mapping())
 
+    @app.post(send_a.path)
+    async def post_send_a(request: Request) -> dict[str, Any]:
+        return await _handle_send(request, target=ModelSide.A)
+
+    @app.post(send_b.path)
+    async def post_send_b(request: Request) -> dict[str, Any]:
+        return await _handle_send(request, target=ModelSide.B)
+
+    @app.get("/api/session/last-sent/{side}")
+    def get_last_sent(side: str) -> dict[str, Any]:
+        model_side = _parse_side(side)
+        label = LastSentLabel(model_side)
+        sent_at = label.sent_at()
+        return {
+            "side": model_side.value,
+            "last_sent_at": sent_at.isoformat() if sent_at else None,
+            "label": label.format(sent_at),
+        }
+
     return app
 
 
-app = create_app()
+async def _handle_send(request: Request, *, target: ModelSide) -> dict[str, Any]:
+    body = await request.json()
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="JSON object required")
+    try:
+        source_text = str(body.get("source_text", ""))
+        instruction = str(body.get("instruction", body.get("message", "")))
+        compose_mode = ComposeMode.from_value(
+            body.get("compose_mode", ComposeMode.APPEND.value)
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    # The request carries the current editor snapshot, including unsaved edits.
+    source_side = ModelSide.B if target is ModelSide.A else ModelSide.A
+    source = WorkingArtifact(side=source_side, text=source_text)
+    send = send_to_a if target is ModelSide.A else send_to_b
+
+    try:
+        result = await send(source, instruction, compose_mode)
+    except DuplicateSubmissionError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except Exception as exc:
+        status = get_generation_status(target).to_mapping()
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "error": str(exc),
+                "side": target.value,
+                "generating": status["is_generating"],
+                "phase": status["phase"],
+            },
+        ) from exc
+
+    label = LastSentLabel(target)
+    sent_at = label.sent_at()
+    status = get_generation_status(target)
+    return {
+        "side": result.side.value,
+        "text": result.text,
+        "last_sent": label.format(sent_at),
+        "last_sent_at": sent_at.isoformat() if sent_at is not None else None,
+        "generation_phase": status.phase.value,
+    }
 
 
 def _parse_side(side: str) -> ModelSide:
@@ -132,3 +206,6 @@ def _settings_from_form(form: Any) -> dict[str, Any]:
         },
         "response_display": str(form.get("response_display", "final_result_only")),
     }
+
+
+app = create_app()
