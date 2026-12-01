@@ -1,0 +1,120 @@
+"""Shared defaults, validation, and store wiring for settings use cases."""
+
+from __future__ import annotations
+
+from copy import deepcopy
+from pathlib import Path
+from typing import Any, Mapping
+
+from mediatrix.domain.capability_flags import CapabilityFlags
+from mediatrix.domain.model_role import (
+    ModelRole,
+    ResponseDisplayPreference,
+    parse_generation_parameters,
+    parse_response_display,
+)
+from mediatrix.domain.model_side import ModelSide
+from mediatrix.infrastructure.settings_store import SettingsStore
+
+_DEFAULT_GENERATION_PARAMETERS: dict[str, float | int] = {
+    "temperature": 0.7,
+    "max_tokens": 4096,
+    "top_p": 1.0,
+}
+
+_DEFAULT_BY_SIDE: dict[ModelSide, dict[str, Any]] = {
+    ModelSide.A: {
+        "role_label": "Architect / Critic",
+        "description": "Does not have source access",
+        "system_prompt": "",
+        "model": "",
+        "generation_parameters": dict(_DEFAULT_GENERATION_PARAMETERS),
+        "capability_flags": {
+            "has_source_code_access": False,
+            "can_use_tools": False,
+        },
+        "response_display": ResponseDisplayPreference.FINAL_RESULT_ONLY.value,
+    },
+    ModelSide.B: {
+        "role_label": "Developer",
+        "description": "",
+        "system_prompt": "",
+        "model": "",
+        "generation_parameters": dict(_DEFAULT_GENERATION_PARAMETERS),
+        "capability_flags": {
+            "has_source_code_access": False,
+            "can_use_tools": False,
+        },
+        "response_display": ResponseDisplayPreference.FINAL_RESULT_ONLY.value,
+    },
+}
+
+_store: SettingsStore | None = None
+
+
+def configure_settings_store(store: SettingsStore | None) -> None:
+    """Set or clear the process-wide settings store used by application functions."""
+    global _store
+    _store = store
+
+
+def get_settings_store() -> SettingsStore:
+    """Return the configured store, creating a default file-backed store if needed."""
+    global _store
+    if _store is None:
+        _store = SettingsStore(Path.cwd() / ".mediatrix" / "settings.sqlite3")
+    return _store
+
+
+def default_settings_for_side(side: ModelSide) -> dict[str, Any]:
+    """Return the default configuration for a model side."""
+    model_side = ModelSide.from_value(side)
+    return deepcopy(_DEFAULT_BY_SIDE[model_side])
+
+
+def normalize_side_settings(settings: Mapping[str, Any]) -> dict[str, Any]:
+    """Validate and normalize a full per-side settings payload."""
+    if not isinstance(settings, Mapping):
+        raise ValueError("settings must be a mapping")
+
+    unknown = set(settings) - {
+        "role_label",
+        "label",
+        "description",
+        "system_prompt",
+        "standing_prompt",
+        "model",
+        "generation_parameters",
+        "capability_flags",
+        "response_display",
+    }
+    if unknown:
+        raise ValueError(
+            "Unknown settings fields: " + ", ".join(sorted(unknown))
+        )
+
+    role = ModelRole.from_mapping(settings)
+    if "model" not in settings:
+        raise ValueError("model is required")
+    model = settings["model"]
+    if not isinstance(model, str):
+        raise ValueError("model must be a string")
+
+    generation_parameters = parse_generation_parameters(
+        settings.get("generation_parameters", {})
+    )
+    flags = CapabilityFlags.from_mapping(settings.get("capability_flags"))
+    response_display = parse_response_display(
+        settings.get(
+            "response_display",
+            ResponseDisplayPreference.FINAL_RESULT_ONLY.value,
+        )
+    )
+
+    return {
+        **role.to_mapping(),
+        "model": model,
+        "generation_parameters": generation_parameters,
+        "capability_flags": flags.to_mapping(),
+        "response_display": response_display.value,
+    }
