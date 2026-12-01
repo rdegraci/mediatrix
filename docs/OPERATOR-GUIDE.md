@@ -1,0 +1,120 @@
+# Operator guide
+
+How to install, run, and maintain **mediatrix**.
+
+## Requirements
+
+- Python 3.10+
+- macOS for LaunchAgent daemon commands (Application Support app dir;
+  Windows/Linux fallbacks exist for config/logs only)
+
+## Install
+
+Editable install from the repo root:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
+```
+
+Console command: `mediatrix`  
+Python module: `python -m mediatrix`
+
+## Local server
+
+Default bind: `127.0.0.1:4050` (from app-dir `config.yaml`).
+
+```bash
+mediatrix daemon run
+```
+
+UI: [http://127.0.0.1:4050/](http://127.0.0.1:4050/)
+
+The server prints `Log file: …` when it starts and when it exits (session log
+under `<appdir>/logs/`).
+
+Do not bind `0.0.0.0` unless you intentionally override `host` in `config.yaml`
+and accept the exposure risk. Non-loopback hosts are refused by default.
+
+## Daemon (macOS LaunchAgent)
+
+```bash
+mediatrix daemon install
+mediatrix daemon uninstall
+mediatrix daemon start
+mediatrix daemon stop
+mediatrix daemon restart
+mediatrix daemon status
+mediatrix daemon run
+```
+
+| Item | Value |
+| --- | --- |
+| Label | `com.mediatrix.daemon` |
+| Plist | `~/Library/LaunchAgents/com.mediatrix.daemon.plist` |
+| Domain | `gui/$(id -u)` |
+| Program | `mediatrix daemon run` (falls back to `python -m mediatrix daemon run`) |
+| Capture log | `<appdir>/logs/daemon.log` |
+
+`daemon install` / `uninstall` / lifecycle commands refuse clearly on non-macOS.
+
+## App directory
+
+| Platform | Path |
+| --- | --- |
+| macOS | `~/Library/Application Support/mediatrix/` |
+| Windows | `%APPDATA%\mediatrix\` |
+| Linux | `${XDG_CONFIG_HOME:-~/.config}/mediatrix/` |
+
+On first run the app creates this directory and seeds:
+
+| Example in package | Live file in app dir | Role |
+| --- | --- | --- |
+| `dot_env.example` | `.env` | Secrets |
+| `config.yaml.example` | `config.yaml` | Tunable knobs (`host` / `port`) |
+
+Existing live files are never overwritten. Use `mediatrix --show-config` to
+print the app dir path (no session log for this flag).
+
+## Logs
+
+| Log | Path | Role |
+| --- | --- | --- |
+| Session | `<appdir>/logs/session-*.log` | Per-process run (CLI and `daemon run`) |
+| Daemon capture | `<appdir>/logs/daemon.log` | LaunchAgent stdout/stderr |
+
+The CLI/server prints `Log file: …` when a normal run **starts** and when it
+**exits**. LaunchAgent capture does not replace session logs.
+
+## Front-end security policy
+
+- No Node, npm, yarn, pnpm, or JS bundlers
+- No CDN-loaded JS/CSS
+- Only third-party browser library: Bootstrap **5.3.9** under
+  `mediatrix/web/vendor/bootstrap/`
+- All other UI is first-party HTML, CSS, and local JS in the repo
+
+## CLI
+
+```bash
+mediatrix --help
+mediatrix --version
+mediatrix --show-config
+mediatrix daemon --help
+```
+
+## Notes symlink (optional)
+
+If `OBSIDIAN_MAIN_VAULT` is set and that directory exists, the scaffold may create:
+
+`notes` → `$OBSIDIAN_MAIN_VAULT/mediatrix`
+
+`notes` is gitignored.
+
+## Troubleshooting
+
+- Missing config: delete or rename only if you intend to re-seed from examples.
+- Check the printed session log path after a failed run.
+- Daemon not loading: `mediatrix daemon status` and inspect
+  `~/Library/LaunchAgents/com.mediatrix.daemon.plist`.
