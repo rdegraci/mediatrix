@@ -10,8 +10,11 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from mediatrix.application.load_settings import load_settings
 from mediatrix.application.reset_settings import reset_settings
 from mediatrix.application.save_settings import save_settings
+from mediatrix.application.toggle_raw_stream_view import toggle_raw_stream_view
+from mediatrix.domain.generation_status import get_generation_status
 from mediatrix.domain.model_side import ModelSide
 from mediatrix.user_interface.settings_page import SettingsPage
+from mediatrix.user_interface.workspace_page import WorkspacePage
 
 
 class FastApiRoutes:
@@ -24,11 +27,16 @@ class FastApiRoutes:
 def create_app() -> FastAPI:
     """Create the localhost FastAPI application with settings routes wired."""
     app = FastAPI(title="Mediatrix")
-    page = SettingsPage()
+    settings_page = SettingsPage()
+    workspace_page = WorkspacePage()
+
+    @app.get("/", response_class=HTMLResponse)
+    def get_workspace() -> HTMLResponse:
+        return HTMLResponse(workspace_page.render())
 
     @app.get("/settings", response_class=HTMLResponse)
     def get_settings_page() -> HTMLResponse:
-        return HTMLResponse(page.render())
+        return HTMLResponse(settings_page.render())
 
     @app.get("/api/settings")
     def get_settings() -> dict[str, Any]:
@@ -69,6 +77,22 @@ def create_app() -> FastAPI:
     def post_settings_reset(side: str) -> RedirectResponse:
         reset_settings(_parse_side(side))
         return RedirectResponse(url="/settings", status_code=303)
+
+    @app.get("/api/generation/{side}")
+    def get_generation(side: str) -> dict[str, Any]:
+        status = get_generation_status(_parse_side(side))
+        return dict(status.to_mapping())
+
+    @app.put("/api/raw-stream/{side}")
+    async def put_raw_stream(side: str, request: Request) -> dict[str, Any]:
+        model_side = _parse_side(side)
+        body = await request.json()
+        if not isinstance(body, dict) or "visible" not in body:
+            raise HTTPException(
+                status_code=400, detail="JSON object with 'visible' required"
+            )
+        status = toggle_raw_stream_view(model_side, bool(body["visible"]))
+        return dict(status.to_mapping())
 
     return app
 
