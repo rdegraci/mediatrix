@@ -11,7 +11,7 @@ from mediatrix.application._send_support import (
     ModelCaller,
     SettingsLoader,
     build_prepared_request,
-    compose_user_text,
+    composed_submission_text,
     get_artifact_store,
     get_history_store,
     get_model_caller,
@@ -75,10 +75,12 @@ async def execute_send(
         settings: Mapping[str, Any] = dict(load_settings(target))
         # Only the target side's conversation context is included.
         history = active_history.list_turns(target)
-        composed = compose_user_text(source, message, mode)
+        composed = composed_submission_text(source, message, mode)
         prepared = build_prepared_request(
             settings=settings,
-            composed_user_text=composed,
+            source=source,
+            message=message,
+            mode=mode,
             history=history,
         )
         reply = await caller(prepared)

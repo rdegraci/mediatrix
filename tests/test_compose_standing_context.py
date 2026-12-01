@@ -1,0 +1,294 @@
+"""Focused tests for Prepend/Append and standing request context."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+import pytest
+
+from mediatrix.application.apply_capability_reminders import apply_capability_reminders
+from mediatrix.application.compose_payload import compose_payload, compose_user_text
+from mediatrix.domain.capability_flags import (
+    CAN_USE_TOOLS_REMINDER,
+    SOURCE_CODE_ACCESS_REMINDER,
+    CapabilityFlags,
+)
+from mediatrix.domain.compose_mode import ComposeMode
+from mediatrix.domain.conversation_turn import ConversationTurn
+from mediatrix.domain.mediation_message import MediationMessage
+from mediatrix.domain.model_role import ModelRole
+from mediatrix.domain.model_side import ModelSide
+from mediatrix.domain.working_artifact import WorkingArtifact
+from mediatrix.user_interface.mediation_bar import MediationBar
+from mediatrix.user_interface.prepend_append_toggle import PrependAppendToggle
+from mediatrix.user_interface.workspace_page import WorkspacePage
+
+
+def _target_settings(**overrides: object) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "role_label": "Developer",
+        "description": "Implements carefully",
+        "system_prompt": "Be precise.",
+        "model": "model-b",
+        "generation_parameters": {"temperature": 0.2, "max_tokens": 256},
+        "capability_flags": {
+            "has_source_code_access": False,
+            "can_use_tools": False,
+        },
+        "response_display": "final_result_only",
+    }
+    payload.update(overrides)
+    return payload
+
+
+def test_prepend_orders_instruction_before_source() -> None:
+    text = compose_user_text(
+        WorkingArtifact(side=ModelSide.A, text="source artifact"),
+        MediationMessage("one-off instruction"),
+        ComposeMode.PREPEND,
+    )
+    assert text == "one-off instruction\n\nsource artifact"
+
+
+def test_append_orders_instruction_after_source() -> None:
+    text = compose_user_text(
+        "source artifact",
+        "one-off instruction",
+        ComposeMode.APPEND,
+    )
+    assert text == "source artifact\n\none-off instruction"
+
+
+def test_empty_instruction_returns_source_only() -> None:
+    assert (
+        compose_user_text("only source", "", ComposeMode.PREPEND) == "only source"
+    )
+    assert compose_user_text("only source", "", ComposeMode.APPEND) == "only source"
+
+
+def test_empty_source_returns_instruction_only() -> None:
+    assert (
+        compose_user_text("", "only instruction", ComposeMode.PREPEND)
+        == "only instruction"
+    )
+    assert (
+        compose_user_text("", "only instruction", ComposeMode.APPEND)
+        == "only instruction"
+    )
+
+
+def test_both_empty_yields_empty_string() -> None:
+    assert compose_user_text("", "", ComposeMode.APPEND) == ""
+    assert MediationMessage("").compose_with("", ComposeMode.PREPEND) == ""
+
+
+def test_mediation_message_stores_compose_mode() -> None:
+    message = MediationMessage("note", mode="prepend")
+    assert message.mode is ComposeMode.PREPEND
+    assert message.compose_with("panel") == "note\n\npanel"
+    assert message.compose_with("panel", ComposeMode.APPEND) == "panel\n\nnote"
+
+
+def test_compose_payload_uses_target_settings_only() -> None:
+    other_side = _target_settings(
+        role_label="Architect / Critic",
+        description="Reviews designs",
+        system_prompt="Critique thoroughly.",
+        model="model-a",
+        capability_flags={
+            "has_source_code_access": True,
+            "can_use_tools": True,
+        },
+    )
+    target = _target_settings(
+        role_label="Developer",
+        description="Implements",
+        system_prompt="Write concrete code.",
+        model="model-b",
+        capability_flags={
+            "has_source_code_access": False,
+            "can_use_tools": False,
+        },
+    )
+    # other_side is intentionally unused in the call — target-only settings.
+    assert other_side["model"] == "model-a"
+
+    prepared = compose_payload(
+        WorkingArtifact(side=ModelSide.A, text="left text"),
+        "please implement",
+        ComposeMode.APPEND,
+        target_settings=target,
+    )
+
+    assert prepared.model == "model-b"
+    assert prepared.parameters == {"temperature": 0.2, "max_tokens": 256}
+    system = prepared.messages[0]
+    assert system["role"] == "system"
+    assert "Role: Developer" in system["content"]
+    assert "Description: Implements" in system["content"]
+    assert "Write concrete code." in system["content"]
+    assert "Architect / Critic" not in system["content"]
+    assert "Critique thoroughly." not in system["content"]
+    assert SOURCE_CODE_ACCESS_REMINDER not in system["content"]
+    assert CAN_USE_TOOLS_REMINDER not in system["content"]
+    assert prepared.messages[-1] == {
+        "role": "user",
+        "content": "left text\n\nplease implement",
+    }
+
+
+def test_compose_payload_includes_enabled_reminders_without_tools() -> None:
+    target = _target_settings(
+        capability_flags={
+            "has_source_code_access": True,
+            "can_use_tools": True,
+        }
+    )
+    prepared = compose_payload(
+        "artifact",
+        "go",
+        ComposeMode.PREPEND,
+        target_settings=target,
+    )
+    system = prepared.messages[0]["content"]
+    assert SOURCE_CODE_ACCESS_REMINDER in system
+    assert CAN_USE_TOOLS_REMINDER in system
+    assert "grants no capabilities" in system
+    assert prepared.messages[-1]["content"] == "go\n\nartifact"
+
+
+def test_compose_payload_omits_disabled_reminders() -> None:
+    target = _target_settings(
+        capability_flags={
+            "has_source_code_access": False,
+            "can_use_tools": False,
+        }
+    )
+    prepared = compose_payload(
+        "artifact",
+        "",
+        ComposeMode.APPEND,
+        target_settings=target,
+    )
+    system = prepared.messages[0]["content"]
+    assert SOURCE_CODE_ACCESS_REMINDER not in system
+    assert CAN_USE_TOOLS_REMINDER not in system
+    assert "Capability reminder" not in system
+
+
+def test_apply_capability_reminders_inclusion_and_omission() -> None:
+    base = "Standing briefing."
+    none = apply_capability_reminders(base, CapabilityFlags())
+    assert none == base
+
+    source_only = apply_capability_reminders(
+        base,
+        {"has_source_code_access": True, "can_use_tools": False},
+    )
+    assert SOURCE_CODE_ACCESS_REMINDER in source_only
+    assert CAN_USE_TOOLS_REMINDER not in source_only
+
+    both = apply_capability_reminders(
+        base,
+        CapabilityFlags(has_source_code_access=True, can_use_tools=True),
+    )
+    assert both.endswith(CAN_USE_TOOLS_REMINDER)
+    assert SOURCE_CODE_ACCESS_REMINDER in both
+
+    reminders_only = apply_capability_reminders(
+        "   ",
+        CapabilityFlags(has_source_code_access=True, can_use_tools=False),
+    )
+    assert reminders_only == SOURCE_CODE_ACCESS_REMINDER
+
+
+def test_standing_system_text_formats_role_description_prompt() -> None:
+    role = ModelRole(
+        label="Architect / Critic",
+        description="Does not have source access",
+        system_prompt="Stay brief.",
+    )
+    text = role.standing_system_text()
+    assert text == (
+        "Role: Architect / Critic\n\n"
+        "Description: Does not have source access\n\n"
+        "Stay brief."
+    )
+    bare = ModelRole(label="Developer", description="", system_prompt="")
+    assert bare.standing_system_text() == "Role: Developer"
+
+
+def test_compose_payload_includes_target_history_only() -> None:
+    now = datetime.now(timezone.utc)
+    history = [
+        ConversationTurn(
+            side=ModelSide.B,
+            submission="prior user",
+            reply="prior assistant",
+            created_at=now,
+        )
+    ]
+    prepared = compose_payload(
+        "next source",
+        "next instruction",
+        ComposeMode.APPEND,
+        target_settings=_target_settings(),
+        history=history,
+    )
+    contents = [m["content"] for m in prepared.messages]
+    assert "prior user" in contents
+    assert "prior assistant" in contents
+    assert contents[-1] == "next source\n\nnext instruction"
+
+
+def test_compose_payload_does_not_submit_a_request() -> None:
+    """Composition prepares a payload object; no model caller is invoked."""
+    prepared = compose_payload(
+        "src",
+        "msg",
+        ComposeMode.APPEND,
+        target_settings=_target_settings(),
+    )
+    assert prepared.model == "model-b"
+    assert isinstance(prepared.messages, tuple)
+
+
+def test_prepend_append_toggle_changes_mode_without_send() -> None:
+    toggle = PrependAppendToggle()
+    assert toggle.mode is ComposeMode.APPEND
+    assert toggle.set_mode("prepend") is ComposeMode.PREPEND
+    html = toggle.render()
+    assert 'id="compose-prepend"' in html
+    assert 'value="prepend"' in html
+    assert " checked" in html
+    assert 'id="compose-append"' in html
+
+
+def test_mediation_bar_controls_do_not_submit() -> None:
+    bar = MediationBar()
+    bar.set_instruction("frame the transfer")
+    bar.set_compose_mode(ComposeMode.PREPEND)
+    assert bar.instruction == "frame the transfer"
+    assert bar.compose_mode is ComposeMode.PREPEND
+    html = bar.render()
+    assert 'id="mediation-message"' in html
+    assert "frame the transfer" in html
+    assert 'data-compose-toggle="true"' in html
+    assert 'id="send-to-a"' in html
+    assert 'id="send-to-b"' in html
+    assert 'data-row="mediation-controls"' in html
+
+
+def test_workspace_includes_mediation_bar() -> None:
+    html = WorkspacePage().render()
+    assert 'data-row="working-artifacts"' in html
+    assert 'data-row="mediation-controls"' in html
+    assert "Prepend" in html
+    assert "Append" in html
+    assert "Send to A" in html
+    assert "Send to B" in html
+
+
+def test_compose_mode_rejects_invalid_values() -> None:
+    with pytest.raises(ValueError, match="prepend|append"):
+        ComposeMode.from_value("sideways")

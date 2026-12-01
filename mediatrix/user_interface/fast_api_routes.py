@@ -151,26 +151,26 @@ async def _handle_send(request: Request, *, target: ModelSide) -> dict[str, Any]
     except DuplicateSubmissionError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except Exception as exc:
-        status = get_generation_status(target).to_mapping()
+        failed = get_generation_status(target).to_mapping()
         raise HTTPException(
             status_code=502,
             detail={
                 "error": str(exc),
                 "side": target.value,
-                "generating": status["is_generating"],
-                "phase": status["phase"],
+                "generating": failed["is_generating"],
+                "phase": failed["phase"],
             },
         ) from exc
 
     label = LastSentLabel(target)
     sent_at = label.sent_at()
-    status = get_generation_status(target)
+    generation = get_generation_status(target)
     return {
         "side": result.side.value,
         "text": result.text,
         "last_sent": label.format(sent_at),
         "last_sent_at": sent_at.isoformat() if sent_at is not None else None,
-        "generation_phase": status.phase.value,
+        "generation_phase": generation.phase.value,
     }
 
 

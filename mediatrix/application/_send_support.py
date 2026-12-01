@@ -7,10 +7,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from mediatrix.application.apply_capability_reminders import apply_capability_reminders
-from mediatrix.application.compose_payload import compose_payload
+from mediatrix.application.compose_payload import compose_payload, compose_user_text
 from mediatrix.application.load_settings import load_settings
-from mediatrix.domain.capability_flags import CapabilityFlags
 from mediatrix.domain.compose_mode import ComposeMode
 from mediatrix.domain.conversation_turn import ConversationTurn
 from mediatrix.domain.mediation_message import MediationMessage
@@ -112,35 +110,19 @@ def turns_to_messages(turns: Sequence[ConversationTurn]) -> list[dict[str, str]]
 def build_prepared_request(
     *,
     settings: Mapping[str, Any],
-    composed_user_text: str,
+    source: WorkingArtifact,
+    message: MediationMessage | str,
+    mode: ComposeMode | str,
     history: Sequence[ConversationTurn],
 ) -> PreparedChatRequest:
     """Assemble a prepared request from fresh target settings and target history."""
-    model = settings.get("model")
-    if not isinstance(model, str) or not model.strip():
-        raise ValueError("target settings require a non-empty model")
-
-    system_prompt = str(settings.get("system_prompt", ""))
-    flags = CapabilityFlags.from_mapping(
-        settings.get("capability_flags")  # type: ignore[arg-type]
-    )
-    system_content = apply_capability_reminders(system_prompt, flags)
-
-    messages: list[dict[str, str]] = []
-    if system_content.strip():
-        messages.append({"role": "system", "content": system_content})
-    messages.extend(turns_to_messages(history))
-    messages.append({"role": "user", "content": composed_user_text})
-
-    generation_parameters = settings.get("generation_parameters") or {}
-    if not isinstance(generation_parameters, Mapping):
-        raise ValueError("generation_parameters must be a mapping")
-
-    return PreparedChatRequest(
-        model=model,
-        messages=tuple(messages),
+    return compose_payload(
+        source,
+        message,
+        mode,
+        target_settings=settings,
+        history=history,
         stream=False,
-        parameters=dict(generation_parameters),
     )
 
 
@@ -156,9 +138,10 @@ def validate_source_for_direction(
         )
 
 
-def compose_user_text(
+def composed_submission_text(
     source: WorkingArtifact,
     message: MediationMessage | str,
     mode: ComposeMode | str,
 ) -> str:
-    return compose_payload(source, message, mode)
+    """Compose the user submission text without assembling standing context."""
+    return compose_user_text(source, message, mode)
