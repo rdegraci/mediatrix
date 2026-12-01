@@ -10,34 +10,31 @@ from mediatrix.application.load_settings import load_settings
 from mediatrix.application.reset_settings import reset_settings
 from mediatrix.application.save_settings import save_settings
 from mediatrix.domain.model_side import ModelSide
-from mediatrix.infrastructure.settings_store import SettingsStore
+
 
 class SettingsPage:
     """Represent the configuration page for models A and B."""
 
-    def __init__(self, store: SettingsStore | None = None) -> None:
-        self._store = store
-
     def load(self) -> dict[str, Mapping[str, object]]:
         """Load both sides through the application layer."""
         return {
-            "a": load_settings(ModelSide.A, store=self._store),
-            "b": load_settings(ModelSide.B, store=self._store),
+            "a": load_settings(ModelSide.A),
+            "b": load_settings(ModelSide.B),
         }
 
     def save_side(self, side: ModelSide, settings: Mapping[str, object]) -> None:
         """Persist one side without modifying the other."""
-        save_settings(side, settings, store=self._store)
+        save_settings(side, settings)
 
     def reset_side(self, side: ModelSide) -> None:
         """Reset one side to defaults without modifying the other."""
-        reset_settings(side, store=self._store)
+        reset_settings(side)
 
     def render(self, settings: Mapping[str, Mapping[str, object]] | None = None) -> str:
         """Render separate A/B forms for all persistent settings fields."""
         payload = settings if settings is not None else self.load()
-        a_settings = payload.get("a") or load_settings(ModelSide.A, store=self._store)
-        b_settings = payload.get("b") or load_settings(ModelSide.B, store=self._store)
+        a_settings = payload.get("a") or load_settings(ModelSide.A)
+        b_settings = payload.get("b") or load_settings(ModelSide.B)
         return (
             "<!DOCTYPE html>\n"
             '<html lang="en">\n'

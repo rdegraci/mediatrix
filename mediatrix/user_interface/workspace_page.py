@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-from mediatrix.application._workspace_support import get_artifact_store
+from mediatrix.application.save_working_artifact import load_working_artifact
 from mediatrix.domain.model_side import ModelSide
-from mediatrix.infrastructure.artifact_store import ArtifactStore
 from mediatrix.user_interface.artifact_panel_a import ArtifactPanelA
 from mediatrix.user_interface.artifact_panel_b import ArtifactPanelB
 from mediatrix.user_interface.mediation_bar import MediationBar
@@ -19,25 +18,23 @@ class WorkspacePage:
         panel_a: ArtifactPanelA | None = None,
         panel_b: ArtifactPanelB | None = None,
         mediation_bar: MediationBar | None = None,
-        artifact_store: ArtifactStore | None = None,
     ) -> None:
         self.panel_a = panel_a or ArtifactPanelA()
         self.panel_b = panel_b or ArtifactPanelB()
         self.mediation_bar = mediation_bar or MediationBar()
-        self._artifact_store = artifact_store
 
     def _artifact_text(self, side: ModelSide) -> str:
-        store = (
-            self._artifact_store
-            if self._artifact_store is not None
-            else get_artifact_store()
-        )
-        return store.get(side) or ""
+        return load_working_artifact(side).text
 
-    def render(self) -> str:
+    def render(
+        self,
+        *,
+        text_a: str | None = None,
+        text_b: str | None = None,
+    ) -> str:
         """Render the three-row workspace shell with generation UI wired in."""
-        text_a = self._artifact_text(ModelSide.A)
-        text_b = self._artifact_text(ModelSide.B)
+        resolved_a = text_a if text_a is not None else self._artifact_text(ModelSide.A)
+        resolved_b = text_b if text_b is not None else self._artifact_text(ModelSide.B)
         return (
             "<!DOCTYPE html>\n"
             '<html lang="en">\n'
@@ -64,8 +61,8 @@ class WorkspacePage:
             "      </div>\n"
             "    </div>\n"
             '    <div class="row g-3 mb-4" data-row="working-artifacts">\n'
-            f'      <div class="col-md-6">{self.panel_a.render(text_a)}</div>\n'
-            f'      <div class="col-md-6">{self.panel_b.render(text_b)}</div>\n'
+            f'      <div class="col-md-6">{self.panel_a.render(resolved_a)}</div>\n'
+            f'      <div class="col-md-6">{self.panel_b.render(resolved_b)}</div>\n'
             "    </div>\n"
             f"    {self.mediation_bar.render()}\n"
             "  </main>\n"

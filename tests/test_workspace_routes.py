@@ -25,11 +25,7 @@ from mediatrix.domain.generation_status import (
     reset_generation_statuses,
 )
 from mediatrix.domain.model_side import ModelSide
-from mediatrix.infrastructure.artifact_store import ArtifactStore
-from mediatrix.infrastructure.history_store import HistoryStore
 from mediatrix.infrastructure.openai_compatible import PreparedChatRequest
-from mediatrix.infrastructure.session_store import SessionStore
-from mediatrix.infrastructure.settings_store import SettingsStore
 from mediatrix.infrastructure.stream_buffer import StreamEvent
 from mediatrix.user_interface.fast_api_routes import WEB_ROOT, create_app
 
@@ -136,6 +132,25 @@ def test_invalid_side_rejected(app_client: tuple[TestClient, Path]) -> None:
     assert (
         client.post("/api/history/x/restore", json={"index": 0}).status_code == 404
     )
+    assert client.post("/api/settings/reset/q").status_code == 404
+
+
+def test_artifact_round_trip_via_application_api(
+    app_client: tuple[TestClient, Path],
+) -> None:
+    """PUT/GET artifacts go through application load/save, not UI store access."""
+    client, _ = app_client
+    saved = client.put("/api/artifacts/a", json={"text": "edited A draft"})
+    assert saved.status_code == 200
+    assert saved.json() == {"side": "a", "text": "edited A draft"}
+    loaded = client.get("/api/artifacts/a")
+    assert loaded.status_code == 200
+    body = loaded.json()
+    assert body["side"] == "a"
+    assert body["text"] == "edited A draft"
+    workspace = client.get("/")
+    assert workspace.status_code == 200
+    assert "edited A draft" in workspace.text
 
 
 def test_send_paths_with_controlled_streams(
@@ -341,6 +356,7 @@ def test_browser_smoke_only_send_hits_model(
     assert 'id="send-to-b"' in html
     assert 'data-send-path="/api/send/a"' in html
     assert 'data-send-path="/api/send/b"' in html
+    assert "generating-indicator" in html
     app_js = client.get("/static/app.js").text
     assert 'fetch("/api/send/' not in app_js or "sendTo(" in app_js
     assert "putArtifact" in app_js
@@ -348,3 +364,6 @@ def test_browser_smoke_only_send_hits_model(
     # Artifact persistence and history restore never call /api/send/.
     assert "function putArtifact" in app_js
     assert "restoreHistory" in app_js
+    # Generating indicator shows during Send; panel text only after success.
+    assert "setGenerating" in app_js
+    assert "Generating…" in app_js

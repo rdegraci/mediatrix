@@ -4,27 +4,19 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from mediatrix.application._workspace_support import get_session_store
+from mediatrix.application.record_last_sent import load_last_sent
 from mediatrix.domain.model_side import ModelSide
-from mediatrix.infrastructure.session_store import SessionStore
 
 
 class LastSentLabel:
     """Display the corresponding side's last-sent timestamp."""
 
-    def __init__(
-        self,
-        side: ModelSide | str,
-        *,
-        store: SessionStore | None = None,
-    ) -> None:
+    def __init__(self, side: ModelSide | str) -> None:
         self.side = ModelSide.from_value(side)
-        self._store = store
 
     def sent_at(self) -> datetime | None:
         """Load the persisted last-sent timestamp for this side."""
-        store = self._store if self._store is not None else get_session_store()
-        return store.get_last_sent(self.side)
+        return load_last_sent(self.side)
 
     def format(
         self,

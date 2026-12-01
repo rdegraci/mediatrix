@@ -17,7 +17,6 @@ from mediatrix.application._workspace_support import (
     configure_model_caller,
     configure_session_store,
     configure_stream_caller,
-    get_artifact_store,
 )
 from mediatrix.application._settings_support import configure_settings_store
 from mediatrix.application.load_history import load_history
@@ -27,7 +26,10 @@ from mediatrix.application.restore_artifact_from_history import (
     restore_artifact_from_history,
 )
 from mediatrix.application.save_settings import save_settings
-from mediatrix.application.save_working_artifact import save_working_artifact
+from mediatrix.application.save_working_artifact import (
+    load_working_artifact,
+    save_working_artifact,
+)
 from mediatrix.application.send_to_a import send_to_a
 from mediatrix.application.send_to_b import send_to_b
 from mediatrix.application.toggle_raw_stream_view import toggle_raw_stream_view
@@ -168,11 +170,11 @@ def create_app(
     @app.get("/api/artifacts/{side}")
     def get_artifact(side: str) -> dict[str, Any]:
         model_side = _parse_side(side)
-        text = get_artifact_store().get(model_side) or ""
+        artifact = load_working_artifact(model_side)
         status = get_generation_status(model_side)
         return {
             "side": model_side.value,
-            "text": text,
+            "text": artifact.text,
             "panel_text": status.panel_text,
             "generation_phase": status.phase.value,
         }

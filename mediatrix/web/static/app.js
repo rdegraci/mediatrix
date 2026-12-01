@@ -16,6 +16,31 @@
     return el ? el.value : "";
   }
 
+  function setGenerating(side, visible) {
+    var el = document.querySelector(
+      '.generating-indicator[data-side="' + side + '"]'
+    );
+    if (!el) {
+      return;
+    }
+    if (visible) {
+      el.className =
+        "generating-indicator d-flex align-items-center gap-2";
+      el.setAttribute("role", "status");
+      el.setAttribute("aria-live", "polite");
+      el.removeAttribute("aria-hidden");
+      el.innerHTML =
+        '<div class="spinner-border spinner-border-sm" aria-hidden="true"></div>' +
+        "<span>Generating…</span>";
+    } else {
+      el.className = "generating-indicator d-none";
+      el.setAttribute("aria-hidden", "true");
+      el.removeAttribute("role");
+      el.removeAttribute("aria-live");
+      el.innerHTML = "";
+    }
+  }
+
   async function putArtifact(side, text) {
     var response = await fetch("/api/artifacts/" + side, {
       method: "PUT",
@@ -28,39 +53,45 @@
     return response.json();
   }
 
-  async function sendTo(path, sourceSide) {
+  async function sendTo(path, sourceSide, targetSide) {
     var source = panel(sourceSide);
     var sourceText = source ? source.value : "";
-    var response = await fetch(path, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        source_text: sourceText,
-        instruction: instructionText(),
-        compose_mode: composeMode(),
-      }),
-    });
-    var payload = await response.json().catch(function () {
-      return {};
-    });
-    if (!response.ok) {
-      throw new Error(
-        (payload && payload.detail && payload.detail.error) ||
-          "Send failed (" + response.status + ")"
+    setGenerating(targetSide, true);
+    try {
+      var response = await fetch(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          source_text: sourceText,
+          instruction: instructionText(),
+          compose_mode: composeMode(),
+        }),
+      });
+      var payload = await response.json().catch(function () {
+        return {};
+      });
+      if (!response.ok) {
+        throw new Error(
+          (payload && payload.detail && payload.detail.error) ||
+            "Send failed (" + response.status + ")"
+        );
+      }
+      var side = payload.side || targetSide;
+      var target = panel(side);
+      // Final-result-only: replace panel text only after successful completion.
+      if (target && typeof payload.text === "string") {
+        target.value = payload.text;
+      }
+      var label = document.querySelector(
+        '.last-sent-label[data-side="' + side + '"]'
       );
+      if (label && payload.last_sent) {
+        label.textContent = payload.last_sent;
+      }
+      return payload;
+    } finally {
+      setGenerating(targetSide, false);
     }
-    var targetSide = payload.side;
-    var target = panel(targetSide);
-    if (target && typeof payload.text === "string") {
-      target.value = payload.text;
-    }
-    var label = document.querySelector(
-      '.last-sent-label[data-side="' + targetSide + '"]'
-    );
-    if (label && payload.last_sent) {
-      label.textContent = payload.last_sent;
-    }
-    return payload;
   }
 
   function selectedHistoryRange(side) {
@@ -132,14 +163,22 @@
     var sendB = document.getElementById("send-to-b");
     if (sendA) {
       sendA.addEventListener("click", function () {
-        sendTo(sendA.getAttribute("data-send-path"), "b").catch(function (err) {
+        sendTo(
+          sendA.getAttribute("data-send-path"),
+          "b",
+          sendA.getAttribute("data-target-side") || "a"
+        ).catch(function (err) {
           console.error(err);
         });
       });
     }
     if (sendB) {
       sendB.addEventListener("click", function () {
-        sendTo(sendB.getAttribute("data-send-path"), "a").catch(function (err) {
+        sendTo(
+          sendB.getAttribute("data-send-path"),
+          "a",
+          sendB.getAttribute("data-target-side") || "b"
+        ).catch(function (err) {
           console.error(err);
         });
       });
