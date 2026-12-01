@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
+from threading import Lock
 from typing import Any
 
 from mediatrix.domain.model_role import ResponseDisplayPreference
@@ -17,6 +18,10 @@ class GenerationPhase(str, Enum):
     GENERATING = "generating"
     COMPLETED = "completed"
     FAILED = "failed"
+
+
+class DuplicateSubmissionError(RuntimeError):
+    """Raised when a Send targets a side that is already generating."""
 
 
 @dataclass
@@ -62,6 +67,18 @@ class GenerationStatus:
                 self.response_display = ResponseDisplayPreference(
                     str(response_display).strip().lower()
                 )
+
+    def try_begin(
+        self,
+        prior_artifact: str = "",
+        *,
+        response_display: ResponseDisplayPreference | str | None = None,
+    ) -> bool:
+        """Start generation if not already generating; reject overlaps."""
+        if self.phase is GenerationPhase.GENERATING:
+            return False
+        self.start(prior_artifact, response_display=response_display)
+        return True
 
     def update_progress(
         self,
@@ -139,6 +156,7 @@ class GenerationStatus:
         }
 
 
+_lock = Lock()
 _statuses: dict[ModelSide, GenerationStatus] = {
     ModelSide.A: GenerationStatus(side=ModelSide.A),
     ModelSide.B: GenerationStatus(side=ModelSide.B),
@@ -148,10 +166,31 @@ _statuses: dict[ModelSide, GenerationStatus] = {
 def get_generation_status(side: ModelSide | str) -> GenerationStatus:
     """Return the independent generation status for a model side."""
     model_side = ModelSide.from_value(side)
-    return _statuses[model_side]
+    with _lock:
+        return _statuses[model_side]
+
+
+def begin_generation(
+    side: ModelSide | str,
+    *,
+    prior_artifact: str = "",
+    response_display: ResponseDisplayPreference | str | None = None,
+) -> GenerationStatus:
+    """Mark a side as generating or raise if an overlapping Send is active."""
+    model_side = ModelSide.from_value(side)
+    with _lock:
+        status = _statuses[model_side]
+        if not status.try_begin(
+            prior_artifact, response_display=response_display
+        ):
+            raise DuplicateSubmissionError(
+                f"Model {model_side.value.upper()} is already generating"
+            )
+        return status
 
 
 def reset_generation_statuses() -> None:
     """Reset both sides to idle (test helper)."""
-    for side in (ModelSide.A, ModelSide.B):
-        _statuses[side] = GenerationStatus(side=side)
+    with _lock:
+        for side in (ModelSide.A, ModelSide.B):
+            _statuses[side] = GenerationStatus(side=side)

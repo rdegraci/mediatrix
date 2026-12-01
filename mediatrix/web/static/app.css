@@ -1,0 +1,22 @@
+/* First-party Mediatrix workspace styles. Bootstrap supplies the base. */
+
+.artifact-text {
+  min-height: 16rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.9rem;
+}
+
+.raw-stream-events {
+  max-height: 12rem;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
+.history-log {
+  max-height: 24rem;
+  overflow: auto;
+}
+
+.mediation-bar textarea {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
