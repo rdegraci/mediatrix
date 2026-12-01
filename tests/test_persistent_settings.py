@@ -42,13 +42,14 @@ def _full_settings(**overrides: object) -> dict[str, object]:
         "system_prompt": "Stand as the architect.",
         "provider": "openai",
         "model": "gpt-test",
+        "cwd": "",
         "generation_parameters": {
             "temperature": 0.2,
             "max_tokens": 1024,
             "top_p": 0.9,
         },
         "capability_flags": {
-            "has_source_code_access": True,
+            "has_source_code_access": False,
             "can_use_tools": False,
         },
         "response_display": ResponseDisplayPreference.FINAL_RESULT_ONLY.value,
@@ -62,11 +63,24 @@ def test_defaults_are_final_result_only_for_both_sides(store: SettingsStore) -> 
         loaded = load_settings(side, store=store)
         assert loaded["response_display"] == "final_result_only"
         assert loaded["provider"] == "openai"
+        assert loaded["cwd"] == ""
         flags = loaded["capability_flags"]
         assert flags == {
             "has_source_code_access": False,
             "can_use_tools": False,
         }
+
+
+def test_cwd_gates_disk_access_flag(tmp_path: Path, store: SettingsStore) -> None:
+    empty = normalize_side_settings(_full_settings(cwd=""))
+    assert empty["cwd"] == ""
+    assert empty["capability_flags"]["has_source_code_access"] is False
+
+    project = tmp_path / "project"
+    project.mkdir()
+    with_cwd = normalize_side_settings(_full_settings(cwd=str(project)))
+    assert with_cwd["cwd"] == str(project.resolve())
+    assert with_cwd["capability_flags"]["has_source_code_access"] is True
 
 
 def test_model_role_and_capability_validation() -> None:
@@ -110,12 +124,15 @@ def test_capability_flags_provide_reminders_but_grant_none() -> None:
 def test_persistence_of_all_fields_across_store_reopen(tmp_path: Path) -> None:
     db_path = tmp_path / "settings.sqlite3"
     first = SettingsStore(db_path)
+    project = tmp_path / "repo"
+    project.mkdir()
     custom_a = _full_settings(
         role_label="Generator",
         description="Drafts proposals",
         system_prompt="Be generative.",
         provider="xai",
         model="grok-test",
+        cwd="",
         generation_parameters={"temperature": 0.4, "max_tokens": 2048, "top_p": 0.8},
         capability_flags={
             "has_source_code_access": False,
@@ -129,6 +146,7 @@ def test_persistence_of_all_fields_across_store_reopen(tmp_path: Path) -> None:
         system_prompt="Be precise.",
         provider="anthropic",
         model="claude-test",
+        cwd=str(project),
         generation_parameters={"temperature": 0.1, "max_tokens": 512, "top_p": 1.0},
         capability_flags={
             "has_source_code_access": True,
@@ -149,11 +167,16 @@ def test_persistence_of_all_fields_across_store_reopen(tmp_path: Path) -> None:
     )
 
 
-def test_side_specific_reset_leaves_other_side_unchanged(store: SettingsStore) -> None:
+def test_side_specific_reset_leaves_other_side_unchanged(
+    tmp_path: Path, store: SettingsStore
+) -> None:
+    project = tmp_path / "side-b"
+    project.mkdir()
     custom_a = _full_settings(role_label="Custom A", model="model-a")
     custom_b = _full_settings(
         role_label="Custom B",
         model="model-b",
+        cwd=str(project),
         response_display=ResponseDisplayPreference.LIVE_STREAM.value,
         capability_flags={
             "has_source_code_access": True,
@@ -202,9 +225,10 @@ def test_settings_page_renders_separate_ab_forms(store: SettingsStore) -> None:
     assert ">xAI<" in html
     assert ">Anthropic<" in html
     assert 'name="response_display"' in html
-    assert "Has source-code access" in html
+    assert 'name="cwd"' in html
+    assert "Working directory (cwd)" in html
+    assert "Leave empty to deny disk access" in html
     assert "Can use tools" in html
-    assert "Flags describe capabilities but grant none." in html
     assert "Save LLM A" in html
     assert "Reset LLM B to defaults" in html
     assert "Left Role" in html

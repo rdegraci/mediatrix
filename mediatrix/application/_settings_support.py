@@ -30,6 +30,7 @@ _DEFAULT_BY_SIDE: dict[ModelSide, dict[str, Any]] = {
         "system_prompt": "",
         "provider": LlmProvider.OPENAI.value,
         "model": "",
+        "cwd": "",
         "generation_parameters": dict(_DEFAULT_GENERATION_PARAMETERS),
         "capability_flags": {
             "has_source_code_access": False,
@@ -43,6 +44,7 @@ _DEFAULT_BY_SIDE: dict[ModelSide, dict[str, Any]] = {
         "system_prompt": "",
         "provider": LlmProvider.OPENAI.value,
         "model": "",
+        "cwd": "",
         "generation_parameters": dict(_DEFAULT_GENERATION_PARAMETERS),
         "capability_flags": {
             "has_source_code_access": False,
@@ -88,6 +90,7 @@ def normalize_side_settings(settings: Mapping[str, Any]) -> dict[str, Any]:
         "standing_prompt",
         "provider",
         "model",
+        "cwd",
         "generation_parameters",
         "capability_flags",
         "response_display",
@@ -106,11 +109,15 @@ def normalize_side_settings(settings: Mapping[str, Any]) -> dict[str, Any]:
 
     raw_provider = settings.get("provider", LlmProvider.OPENAI.value)
     provider = LlmProvider.from_value(raw_provider)
+    cwd = normalize_cwd(settings.get("cwd", ""))
 
     generation_parameters = parse_generation_parameters(
         settings.get("generation_parameters", {})
     )
-    flags = CapabilityFlags.from_mapping(settings.get("capability_flags"))
+    raw_flags = dict(settings.get("capability_flags") or {})
+    # cwd is the disk-access gate: empty denies disk; set enables source access.
+    raw_flags["has_source_code_access"] = bool(cwd)
+    flags = CapabilityFlags.from_mapping(raw_flags)
     response_display = parse_response_display(
         settings.get(
             "response_display",
@@ -122,7 +129,23 @@ def normalize_side_settings(settings: Mapping[str, Any]) -> dict[str, Any]:
         **role.to_mapping(),
         "provider": provider.value,
         "model": model,
+        "cwd": cwd,
         "generation_parameters": generation_parameters,
         "capability_flags": flags.to_mapping(),
         "response_display": response_display.value,
     }
+
+
+def normalize_cwd(value: object) -> str:
+    """Return a normalized absolute cwd, or empty when disk access is denied."""
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise ValueError("cwd must be a string")
+    text = value.strip()
+    if not text:
+        return ""
+    path = Path(text).expanduser()
+    if not path.is_absolute():
+        path = Path.cwd() / path
+    return str(path.resolve(strict=False))

@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS side_settings (
     system_prompt TEXT NOT NULL,
     provider TEXT NOT NULL DEFAULT 'openai',
     model TEXT NOT NULL,
+    cwd TEXT NOT NULL DEFAULT '',
     generation_parameters TEXT NOT NULL,
     has_source_code_access INTEGER NOT NULL CHECK (has_source_code_access IN (0, 1)),
     can_use_tools INTEGER NOT NULL CHECK (can_use_tools IN (0, 1)),
@@ -48,7 +49,10 @@ class SettingsStore:
     def _initialize(self) -> None:
         with self._connect() as connection:
             connection.execute(_SCHEMA)
-            _ensure_provider_column(connection)
+            _ensure_column(
+                connection, "provider", "TEXT NOT NULL DEFAULT 'openai'"
+            )
+            _ensure_column(connection, "cwd", "TEXT NOT NULL DEFAULT ''")
             connection.commit()
 
     def get(self, side: ModelSide) -> dict[str, Any] | None:
@@ -58,7 +62,7 @@ class SettingsStore:
             row = connection.execute(
                 """
                 SELECT role_label, description, system_prompt, provider, model,
-                       generation_parameters, has_source_code_access,
+                       cwd, generation_parameters, has_source_code_access,
                        can_use_tools, response_display
                 FROM side_settings
                 WHERE side = ?
@@ -76,20 +80,22 @@ class SettingsStore:
         generation_parameters = payload.get("generation_parameters", {})
         flags = payload.get("capability_flags", {})
         provider = str(payload.get("provider", LlmProvider.OPENAI.value))
+        cwd = str(payload.get("cwd", "") or "")
         with self._connect() as connection:
             connection.execute(
                 """
                 INSERT INTO side_settings (
                     side, role_label, description, system_prompt, provider, model,
-                    generation_parameters, has_source_code_access, can_use_tools,
+                    cwd, generation_parameters, has_source_code_access, can_use_tools,
                     response_display
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(side) DO UPDATE SET
                     role_label = excluded.role_label,
                     description = excluded.description,
                     system_prompt = excluded.system_prompt,
                     provider = excluded.provider,
                     model = excluded.model,
+                    cwd = excluded.cwd,
                     generation_parameters = excluded.generation_parameters,
                     has_source_code_access = excluded.has_source_code_access,
                     can_use_tools = excluded.can_use_tools,
@@ -102,6 +108,7 @@ class SettingsStore:
                     str(payload["system_prompt"]),
                     provider,
                     str(payload["model"]),
+                    cwd,
                     json.dumps(generation_parameters, sort_keys=True),
                     1 if flags.get("has_source_code_access") else 0,
                     1 if flags.get("can_use_tools") else 0,
@@ -125,27 +132,30 @@ class SettingsStore:
         return None
 
 
-def _ensure_provider_column(connection: sqlite3.Connection) -> None:
+def _ensure_column(
+    connection: sqlite3.Connection, name: str, declaration: str
+) -> None:
     columns = {
         str(row[1])
         for row in connection.execute("PRAGMA table_info(side_settings)")
     }
-    if "provider" not in columns:
+    if name not in columns:
         connection.execute(
-            "ALTER TABLE side_settings "
-            "ADD COLUMN provider TEXT NOT NULL DEFAULT 'openai'"
+            f"ALTER TABLE side_settings ADD COLUMN {name} {declaration}"
         )
 
 
 def _row_to_mapping(row: sqlite3.Row) -> dict[str, Any]:
     keys = set(row.keys())
     provider = row["provider"] if "provider" in keys else LlmProvider.OPENAI.value
+    cwd = row["cwd"] if "cwd" in keys else ""
     return {
         "role_label": row["role_label"],
         "description": row["description"],
         "system_prompt": row["system_prompt"],
         "provider": str(provider or LlmProvider.OPENAI.value),
         "model": row["model"],
+        "cwd": str(cwd or ""),
         "generation_parameters": json.loads(row["generation_parameters"]),
         "capability_flags": {
             "has_source_code_access": bool(row["has_source_code_access"]),

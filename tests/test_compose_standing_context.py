@@ -6,11 +6,14 @@ from datetime import datetime, timezone
 
 import pytest
 
-from mediatrix.application.apply_capability_reminders import apply_capability_reminders
+from mediatrix.application.apply_capability_reminders import (
+    NO_DISK_ACCESS_REMINDER,
+    apply_capability_reminders,
+    disk_cwd_reminder,
+)
 from mediatrix.application.compose_payload import compose_payload, compose_user_text
 from mediatrix.domain.capability_flags import (
     CAN_USE_TOOLS_REMINDER,
-    SOURCE_CODE_ACCESS_REMINDER,
     CapabilityFlags,
 )
 from mediatrix.domain.compose_mode import ComposeMode
@@ -30,6 +33,7 @@ def _target_settings(**overrides: object) -> dict[str, object]:
         "description": "Implements carefully",
         "system_prompt": "Be precise.",
         "model": "model-b",
+        "cwd": "",
         "generation_parameters": {"temperature": 0.2, "max_tokens": 256},
         "capability_flags": {
             "has_source_code_access": False,
@@ -129,7 +133,7 @@ def test_compose_payload_uses_target_settings_only() -> None:
     assert "Write concrete code." in system["content"]
     assert "Architect / Critic" not in system["content"]
     assert "Critique thoroughly." not in system["content"]
-    assert SOURCE_CODE_ACCESS_REMINDER not in system["content"]
+    assert NO_DISK_ACCESS_REMINDER in system["content"]
     assert CAN_USE_TOOLS_REMINDER not in system["content"]
     assert prepared.messages[-1] == {
         "role": "user",
@@ -139,10 +143,11 @@ def test_compose_payload_uses_target_settings_only() -> None:
 
 def test_compose_payload_includes_enabled_reminders_without_tools() -> None:
     target = _target_settings(
+        cwd="/tmp/mediatrix-project",
         capability_flags={
             "has_source_code_access": True,
             "can_use_tools": True,
-        }
+        },
     )
     prepared = compose_payload(
         "artifact",
@@ -151,18 +156,19 @@ def test_compose_payload_includes_enabled_reminders_without_tools() -> None:
         target_settings=target,
     )
     system = prepared.messages[0]["content"]
-    assert SOURCE_CODE_ACCESS_REMINDER in system
+    assert disk_cwd_reminder("/tmp/mediatrix-project") in system
     assert CAN_USE_TOOLS_REMINDER in system
-    assert "grants no capabilities" in system
+    assert "grants no tools" in system
     assert prepared.messages[-1]["content"] == "go\n\nartifact"
 
 
 def test_compose_payload_omits_disabled_reminders() -> None:
     target = _target_settings(
+        cwd="",
         capability_flags={
             "has_source_code_access": False,
             "can_use_tools": False,
-        }
+        },
     )
     prepared = compose_payload(
         "artifact",
@@ -171,35 +177,39 @@ def test_compose_payload_omits_disabled_reminders() -> None:
         target_settings=target,
     )
     system = prepared.messages[0]["content"]
-    assert SOURCE_CODE_ACCESS_REMINDER not in system
+    assert NO_DISK_ACCESS_REMINDER in system
     assert CAN_USE_TOOLS_REMINDER not in system
-    assert "Capability reminder" not in system
+    assert "may read files under cwd" not in system
 
 
 def test_apply_capability_reminders_inclusion_and_omission() -> None:
     base = "Standing briefing."
     none = apply_capability_reminders(base, CapabilityFlags())
-    assert none == base
+    assert NO_DISK_ACCESS_REMINDER in none
+    assert CAN_USE_TOOLS_REMINDER not in none
 
-    source_only = apply_capability_reminders(
+    with_cwd = apply_capability_reminders(
         base,
         {"has_source_code_access": True, "can_use_tools": False},
+        cwd="/repo",
     )
-    assert SOURCE_CODE_ACCESS_REMINDER in source_only
-    assert CAN_USE_TOOLS_REMINDER not in source_only
+    assert disk_cwd_reminder("/repo") in with_cwd
+    assert CAN_USE_TOOLS_REMINDER not in with_cwd
 
     both = apply_capability_reminders(
         base,
         CapabilityFlags(has_source_code_access=True, can_use_tools=True),
+        cwd="/repo",
     )
     assert both.endswith(CAN_USE_TOOLS_REMINDER)
-    assert SOURCE_CODE_ACCESS_REMINDER in both
+    assert disk_cwd_reminder("/repo") in both
 
     reminders_only = apply_capability_reminders(
         "   ",
-        CapabilityFlags(has_source_code_access=True, can_use_tools=False),
+        CapabilityFlags(has_source_code_access=False, can_use_tools=False),
+        cwd="",
     )
-    assert reminders_only == SOURCE_CODE_ACCESS_REMINDER
+    assert reminders_only == NO_DISK_ACCESS_REMINDER
 
 
 def test_standing_system_text_formats_role_description_prompt() -> None:

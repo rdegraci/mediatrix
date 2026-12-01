@@ -60,7 +60,10 @@ def compose_payload(
         raise ValueError("target settings require a non-empty model")
     role = ModelRole.from_mapping(target_settings)
     flags = CapabilityFlags.from_mapping(target_settings.get("capability_flags"))
-    system_content = apply_capability_reminders(role.standing_system_text(), flags)
+    cwd = str(target_settings.get("cwd", "") or "")
+    system_content = apply_capability_reminders(
+        role.standing_system_text(), flags, cwd=cwd
+    )
     messages: list[dict[str, str]] = []
     if system_content.strip():
         messages.append({"role": "system", "content": system_content})

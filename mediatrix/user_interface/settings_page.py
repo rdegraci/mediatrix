@@ -85,12 +85,12 @@ def _render_side_form(side: ModelSide, settings: Mapping[str, Any]) -> str:
     response_display = str(
         settings.get("response_display", "final_result_only")
     )
-    checked_source = " checked" if flags.get("has_source_code_access") else ""
     checked_tools = " checked" if flags.get("can_use_tools") else ""
     final_selected = (
         " selected" if response_display == "final_result_only" else ""
     )
     live_selected = " selected" if response_display == "live_stream" else ""
+    cwd_value = escape(str(settings.get("cwd", "") or ""))
 
     return f"""
       <section class="col-md-6" data-settings-side="{escape(side_key)}">
@@ -124,6 +124,15 @@ def _render_side_form(side: ModelSide, settings: Mapping[str, Any]) -> str:
                    value="{escape(str(settings.get('model', '')))}"
                    placeholder="e.g. gpt-6-luna">
           </div>
+          <div>
+            <label class="form-label" for="{side_key}-cwd">Working directory (cwd)</label>
+            <input class="form-control" id="{side_key}-cwd" name="cwd"
+                   value="{cwd_value}"
+                   placeholder="/absolute/path/to/project">
+            <div class="form-text">
+              Directory this LLM may view. Leave empty to deny disk access.
+            </div>
+          </div>
           <fieldset>
             <legend class="fs-6">Generation parameters</legend>
             <div class="row g-2">
@@ -149,15 +158,9 @@ def _render_side_form(side: ModelSide, settings: Mapping[str, Any]) -> str:
           </fieldset>
           <fieldset>
             <legend class="fs-6">Capability flags</legend>
-            <p class="form-text">Flags describe capabilities but grant none.</p>
-            <div class="form-check">
-              <input class="form-check-input" type="checkbox"
-                     id="{side_key}-has_source_code_access"
-                     name="has_source_code_access" value="1"{checked_source}>
-              <label class="form-check-label" for="{side_key}-has_source_code_access">
-                Has source-code access
-              </label>
-            </div>
+            <p class="form-text">
+              Disk access is controlled by cwd above. Tool flag is a reminder only.
+            </p>
             <div class="form-check">
               <input class="form-check-input" type="checkbox"
                      id="{side_key}-can_use_tools"

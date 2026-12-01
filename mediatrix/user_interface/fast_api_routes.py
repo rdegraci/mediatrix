@@ -291,17 +291,21 @@ def _settings_from_form(form: Any) -> dict[str, Any]:
             return default
         return int(str(raw)) if name == "max_tokens" else float(str(raw))
 
+    cwd = str(form.get("cwd", "")).strip()
     return {
         "role_label": str(form.get("role_label", "")),
         "description": str(form.get("description", "")),
         "system_prompt": str(form.get("system_prompt", "")),
         "provider": str(form.get("provider", "openai")),
         "model": str(form.get("model", "")),
+        "cwd": cwd,
         "generation_parameters": {"temperature": number("temperature", 0.7),
                                   "max_tokens": number("max_tokens", 4096),
                                   "top_p": number("top_p", 1.0)},
-        "capability_flags": {"has_source_code_access": form.get("has_source_code_access") is not None,
-                             "can_use_tools": form.get("can_use_tools") is not None},
+        "capability_flags": {
+            "has_source_code_access": bool(cwd),
+            "can_use_tools": form.get("can_use_tools") is not None,
+        },
         "response_display": str(form.get("response_display", "final_result_only")),
     }
 

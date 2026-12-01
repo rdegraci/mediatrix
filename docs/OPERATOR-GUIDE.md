@@ -87,6 +87,15 @@ print the app dir path (no session log for this flag).
 The CLI/server prints `Log file: …` when a normal run **starts** and when it
 **exits**. LaunchAgent capture does not replace session logs.
 
+## Working directory (cwd)
+
+Each side has a **Working directory (cwd)** field in Settings.
+
+- Empty → that LLM must not assume disk/source visibility
+- Set to a path → standing requests remind the model it may read under that directory
+
+Disk access is gated by cwd (the old source-access checkbox is derived from it).
+
 ## Model providers
 
 Each side (LLM A / LLM B) has a **Provider** dropdown in Settings:

@@ -145,7 +145,8 @@ def build_prepared_request(
     flags = CapabilityFlags.from_mapping(
         settings.get("capability_flags")  # type: ignore[arg-type]
     )
-    system_content = apply_capability_reminders(system_prompt, flags)
+    cwd = str(settings.get("cwd", "") or "")
+    system_content = apply_capability_reminders(system_prompt, flags, cwd=cwd)
 
     messages: list[dict[str, str]] = []
     if system_content.strip():
