@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 
 from mediatrix.application.load_settings import load_settings
 from mediatrix.application.reset_settings import reset_settings
 from mediatrix.application.save_settings import save_settings
+from mediatrix.application.save_working_artifact import (
+    load_working_artifact,
+    save_working_artifact,
+)
 from mediatrix.application.send_to_a import send_to_a
 from mediatrix.application.send_to_b import send_to_b
 from mediatrix.application.toggle_raw_stream_view import toggle_raw_stream_view
@@ -26,6 +32,8 @@ from mediatrix.user_interface.send_to_b_button import SendToBButton
 from mediatrix.user_interface.settings_page import SettingsPage
 from mediatrix.user_interface.workspace_page import WorkspacePage
 
+WEB_ROOT = Path(__file__).resolve().parent.parent / "web"
+
 
 class FastApiRoutes:
     """Represent the HTTP route boundary for pages and workspace API calls."""
@@ -38,13 +46,17 @@ def create_app() -> FastAPI:
     """Create the localhost FastAPI application with workspace and send routes."""
     app = FastAPI(title="Mediatrix")
     settings_page = SettingsPage()
-    workspace_page = WorkspacePage()
     send_a = SendToAButton()
     send_b = SendToBButton()
 
+    static_dir = WEB_ROOT / "static"
+    if static_dir.is_dir():
+        app.mount("/static", StaticFiles(directory=static_dir), name="static")
+
     @app.get("/", response_class=HTMLResponse)
     def get_workspace() -> HTMLResponse:
-        return HTMLResponse(workspace_page.render())
+        # Load persisted A/B artifacts on each request so reloads reflect saves.
+        return HTMLResponse(WorkspacePage().render())
 
     @app.get("/settings", response_class=HTMLResponse)
     def get_settings_page() -> HTMLResponse:
@@ -123,6 +135,44 @@ def create_app() -> FastAPI:
             "side": model_side.value,
             "last_sent_at": sent_at.isoformat() if sent_at else None,
             "label": label.format(sent_at),
+        }
+
+    @app.get("/api/artifacts/{side}")
+    def get_artifact(side: str) -> dict[str, Any]:
+        model_side = _parse_side(side)
+        artifact = load_working_artifact(model_side)
+        status = get_generation_status(model_side)
+        return {
+            "side": artifact.side.value,
+            "text": artifact.text,
+            "revision": artifact.revision,
+            "panel_text": status.panel_text,
+            "generation_phase": status.phase.value,
+        }
+
+    @app.put("/api/artifacts/{side}")
+    async def put_artifact(side: str, request: Request) -> dict[str, Any]:
+        model_side = _parse_side(side)
+        body = await request.json()
+        if not isinstance(body, dict) or "text" not in body:
+            raise HTTPException(
+                status_code=400, detail="JSON object with 'text' required"
+            )
+        text = body["text"]
+        if not isinstance(text, str):
+            raise HTTPException(status_code=400, detail="text must be a string")
+        revision_raw = body.get("revision", 0)
+        if isinstance(revision_raw, bool) or not isinstance(revision_raw, int):
+            raise HTTPException(status_code=400, detail="revision must be an int")
+        artifact = save_working_artifact(
+            model_side,
+            text,
+            revision=revision_raw,
+        )
+        return {
+            "side": artifact.side.value,
+            "text": artifact.text,
+            "revision": artifact.revision,
         }
 
     return app

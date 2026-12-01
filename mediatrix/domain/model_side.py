@@ -25,3 +25,8 @@ class ModelSide(str, Enum):
                     f"Invalid model side {value!r}; expected 'a' or 'b'"
                 ) from exc
         raise ValueError(f"Invalid model side {value!r}; expected 'a' or 'b'")
+
+    @property
+    def opposite(self) -> ModelSide:
+        """Return the other primary side (A ↔ B)."""
+        return ModelSide.B if self is ModelSide.A else ModelSide.A

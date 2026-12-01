@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from mediatrix.application.save_working_artifact import load_working_artifact
+from mediatrix.domain.model_side import ModelSide
 from mediatrix.user_interface.artifact_panel_a import ArtifactPanelA
 from mediatrix.user_interface.artifact_panel_b import ArtifactPanelB
 from mediatrix.user_interface.mediation_bar import MediationBar
@@ -17,9 +19,15 @@ class WorkspacePage:
         panel_b: ArtifactPanelB | None = None,
         mediation_bar: MediationBar | None = None,
     ) -> None:
-        self.panel_a = panel_a or ArtifactPanelA()
-        self.panel_b = panel_b or ArtifactPanelB()
-        self.mediation_bar = mediation_bar or MediationBar()
+        if panel_a is None:
+            loaded_a = load_working_artifact(ModelSide.A)
+            panel_a = ArtifactPanelA(text=loaded_a.text, revision=loaded_a.revision)
+        if panel_b is None:
+            loaded_b = load_working_artifact(ModelSide.B)
+            panel_b = ArtifactPanelB(text=loaded_b.text, revision=loaded_b.revision)
+        self.panel_a = panel_a
+        self.panel_b = panel_b
+        self.mediation_bar = mediation_bar if mediation_bar is not None else MediationBar()
 
     def render(self) -> str:
         """Render the three-row workspace shell with generation UI wired in."""
@@ -45,6 +53,7 @@ class WorkspacePage:
             f"    {self.mediation_bar.render()}\n"
             "  </main>\n"
             '  <script src="/vendor/bootstrap/js/bootstrap.min.js"></script>\n'
+            '  <script src="/static/workspace_artifacts.js"></script>\n'
             "</body>\n"
             "</html>\n"
         )
