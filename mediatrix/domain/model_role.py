@@ -51,6 +51,15 @@ class ModelRole:
             "system_prompt": self.system_prompt,
         }
 
+    def standing_system_text(self) -> str:
+        """Format standing role, description, and briefing for request context."""
+        parts: list[str] = [f"Role: {self.label}"]
+        if self.description.strip():
+            parts.append(f"Description: {self.description.strip()}")
+        if self.system_prompt.strip():
+            parts.append(self.system_prompt.strip())
+        return "\n\n".join(parts)
+
 
 def parse_response_display(value: object) -> ResponseDisplayPreference:
     """Validate and normalize a response display preference."""

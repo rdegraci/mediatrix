@@ -8,7 +8,12 @@ from mediatrix.domain.capability_flags import CapabilityFlags
 def apply_capability_reminders(
     system_prompt: str, flags: CapabilityFlags | dict[str, object]
 ) -> str:
-    """Obtain reminder text from flags and attach it without invoking tools."""
+    """Obtain reminder text from flags and attach it without invoking tools.
+
+    Disabled flags contribute no reminder text. Enabled flags append their
+    standardized lines only; this function never calls tools or grants
+    capabilities.
+    """
     if not isinstance(system_prompt, str):
         raise ValueError("system_prompt must be a string")
     capability_flags = (
