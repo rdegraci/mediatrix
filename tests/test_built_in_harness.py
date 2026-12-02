@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -14,6 +15,7 @@ from mediatrix.infrastructure.built_in_harness import (
     openai_tool_schemas,
     require_cwd_for_harness,
     resolve_under_cwd,
+    run_commands_enabled,
     run_tool_call,
     tool_catalog,
     write_files_enabled,
@@ -32,7 +34,7 @@ def test_require_cwd_for_harness() -> None:
         require_cwd_for_harness({"cwd": ""})
 
 
-def test_tool_catalog_includes_write_tools() -> None:
+def test_tool_catalog_gates_write_and_run_tools() -> None:
     catalog = tool_catalog()
     assert set(catalog) == {
         "echo",
@@ -41,17 +43,24 @@ def test_tool_catalog_includes_write_tools() -> None:
         "search",
         "write_file",
         "mkdir",
+        "str_replace",
+        "run_command",
     }
-    assert set(tool_catalog(write_files=False)) == {
+    assert set(tool_catalog(write_files=False, run_commands=False)) == {
         "echo",
         "read_file",
         "list_dir",
         "search",
     }
-    names = {schema["function"]["name"] for schema in openai_tool_schemas(write_files=False)}
+    names = {
+        schema["function"]["name"]
+        for schema in openai_tool_schemas(write_files=False, run_commands=False)
+    }
     assert names == {"echo", "read_file", "list_dir", "search"}
     assert write_files_enabled({"write_files": True}) is True
     assert write_files_enabled({"write_files": False}) is False
+    assert run_commands_enabled({"run_commands": True}) is True
+    assert run_commands_enabled({"run_commands": False}) is False
 
 
 def test_resolve_under_cwd_blocks_escape(tmp_path: Path) -> None:
@@ -87,7 +96,9 @@ def test_run_tool_call_list_read_write_mkdir(tmp_path: Path) -> None:
         {"id": "3", "tool": "read_file", "args": {"path": "hello.txt"}},
         cwd=str(root),
     )
-    assert read == {"id": "3", "ok": True, "value": "hi\n"}
+    assert read["ok"] is True
+    assert read["value"]["content"] == "hi\n"
+    assert read["value"]["total_lines"] == 1
 
     made = run_tool_call(
         {"id": "4", "tool": "mkdir", "args": {"path": "src"}},
@@ -95,6 +106,106 @@ def test_run_tool_call_list_read_write_mkdir(tmp_path: Path) -> None:
     )
     assert made["ok"] is True
     assert (root / "src").is_dir()
+
+
+def test_read_file_window_and_invalid_offset(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    (root / "lines.txt").write_text("a\nb\nc\nd\n", encoding="utf-8")
+
+    window = run_tool_call(
+        {
+            "id": "1",
+            "tool": "read_file",
+            "args": {"path": "lines.txt", "offset": "2", "limit": "2"},
+        },
+        cwd=str(root),
+    )
+    assert window["ok"] is True
+    assert window["value"]["content"] == "b\nc\n"
+    assert window["value"]["start_line"] == 2
+    assert window["value"]["end_line"] == 3
+    assert window["value"]["total_lines"] == 4
+
+    bad = run_tool_call(
+        {
+            "id": "2",
+            "tool": "read_file",
+            "args": {"path": "lines.txt", "offset": "9"},
+        },
+        cwd=str(root),
+    )
+    assert bad["ok"] is False
+    assert "offset" in bad["error"]["message"]
+
+
+def test_str_replace_unique_and_replace_all(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    (root / "code.py").write_text("alpha\nbeta\nalpha\n", encoding="utf-8")
+
+    multi = run_tool_call(
+        {
+            "id": "1",
+            "tool": "str_replace",
+            "args": {
+                "path": "code.py",
+                "old_string": "alpha",
+                "new_string": "gamma",
+            },
+        },
+        cwd=str(root),
+    )
+    assert multi["ok"] is False
+    assert "2 times" in multi["error"]["message"]
+
+    replaced = run_tool_call(
+        {
+            "id": "2",
+            "tool": "str_replace",
+            "args": {
+                "path": "code.py",
+                "old_string": "beta",
+                "new_string": "delta",
+            },
+        },
+        cwd=str(root),
+    )
+    assert replaced["ok"] is True
+    assert replaced["value"]["replacements"] == 1
+    assert (root / "code.py").read_text(encoding="utf-8") == "alpha\ndelta\nalpha\n"
+
+    all_hits = run_tool_call(
+        {
+            "id": "3",
+            "tool": "str_replace",
+            "args": {
+                "path": "code.py",
+                "old_string": "alpha",
+                "new_string": "gamma",
+                "replace_all": "true",
+            },
+        },
+        cwd=str(root),
+    )
+    assert all_hits["ok"] is True
+    assert all_hits["value"]["replacements"] == 2
+    assert (root / "code.py").read_text(encoding="utf-8") == "gamma\ndelta\ngamma\n"
+
+    missing = run_tool_call(
+        {
+            "id": "4",
+            "tool": "str_replace",
+            "args": {
+                "path": "code.py",
+                "old_string": "missing",
+                "new_string": "x",
+            },
+        },
+        cwd=str(root),
+    )
+    assert missing["ok"] is False
+    assert "0 occurrences" in missing["error"]["message"]
 
 
 def test_write_escape_rejected(tmp_path: Path) -> None:
@@ -115,6 +226,7 @@ def test_write_escape_rejected(tmp_path: Path) -> None:
 def test_write_tools_blocked_when_write_files_off(tmp_path: Path) -> None:
     root = tmp_path / "repo"
     root.mkdir()
+    (root / "x.txt").write_text("keep\n", encoding="utf-8")
     denied = run_tool_call(
         {
             "id": "1",
@@ -126,7 +238,6 @@ def test_write_tools_blocked_when_write_files_off(tmp_path: Path) -> None:
     )
     assert denied["ok"] is False
     assert denied["error"]["code"] == "WriteFilesDisabled"
-    assert not (root / "x.txt").exists()
 
     mkdir_denied = run_tool_call(
         {"id": "2", "tool": "mkdir", "args": {"path": "src"}},
@@ -135,6 +246,85 @@ def test_write_tools_blocked_when_write_files_off(tmp_path: Path) -> None:
     )
     assert mkdir_denied["ok"] is False
     assert mkdir_denied["error"]["code"] == "WriteFilesDisabled"
+
+    replace_denied = run_tool_call(
+        {
+            "id": "3",
+            "tool": "str_replace",
+            "args": {
+                "path": "x.txt",
+                "old_string": "keep",
+                "new_string": "gone",
+            },
+        },
+        cwd=str(root),
+        write_files=False,
+    )
+    assert replace_denied["ok"] is False
+    assert replace_denied["error"]["code"] == "WriteFilesDisabled"
+
+
+def test_run_command_allowlist_and_gate(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+
+    completed = MagicMock()
+    completed.returncode = 0
+    completed.stdout = "ok\n"
+    completed.stderr = ""
+
+    def fake_which(name: str) -> str | None:
+        if name == "pytest":
+            return "/usr/bin/pytest"
+        return None
+
+    def fake_run(argv, **kwargs):
+        assert argv[0] == "/usr/bin/pytest"
+        assert kwargs["cwd"] == str(root.resolve())
+        assert kwargs["shell"] is False
+        return completed
+
+    monkeypatch.setattr(harness_mod.shutil, "which", fake_which)
+    monkeypatch.setattr(harness_mod.subprocess, "run", fake_run)
+
+    ok = run_tool_call(
+        {
+            "id": "1",
+            "tool": "run_command",
+            "args": {"argv": json.dumps(["pytest", "-q"])},
+        },
+        cwd=str(root),
+        run_commands=True,
+    )
+    assert ok["ok"] is True
+    assert ok["value"]["exit_code"] == 0
+    assert ok["value"]["stdout"] == "ok\n"
+
+    denied_gate = run_tool_call(
+        {
+            "id": "2",
+            "tool": "run_command",
+            "args": {"argv": json.dumps(["pytest", "-q"])},
+        },
+        cwd=str(root),
+        run_commands=False,
+    )
+    assert denied_gate["ok"] is False
+    assert denied_gate["error"]["code"] == "RunCommandsDisabled"
+
+    denied_allowlist = run_tool_call(
+        {
+            "id": "3",
+            "tool": "run_command",
+            "args": {"argv": json.dumps(["rm", "-rf", "/"])},
+        },
+        cwd=str(root),
+        run_commands=True,
+    )
+    assert denied_allowlist["ok"] is False
+    assert "not allowlisted" in denied_allowlist["error"]["message"]
 
 
 def test_disk_tools_require_cwd() -> None:

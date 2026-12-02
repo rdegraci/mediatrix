@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS side_settings (
     cwd TEXT NOT NULL DEFAULT '',
     harness TEXT NOT NULL DEFAULT 'none',
     write_files INTEGER NOT NULL DEFAULT 0 CHECK (write_files IN (0, 1)),
+    run_commands INTEGER NOT NULL DEFAULT 0 CHECK (run_commands IN (0, 1)),
     generation_parameters TEXT NOT NULL,
     has_source_code_access INTEGER NOT NULL CHECK (has_source_code_access IN (0, 1)),
     can_use_tools INTEGER NOT NULL CHECK (can_use_tools IN (0, 1)),
@@ -77,6 +78,16 @@ class SettingsStore:
                 connection.execute(
                     "UPDATE side_settings SET write_files = 1 WHERE side = 'b'"
                 )
+            run_commands_added = _ensure_column(
+                connection,
+                "run_commands",
+                "INTEGER NOT NULL DEFAULT 0 CHECK (run_commands IN (0, 1))",
+            )
+            # Product default: LLM B may run allowlisted commands.
+            if run_commands_added:
+                connection.execute(
+                    "UPDATE side_settings SET run_commands = 1 WHERE side = 'b'"
+                )
             connection.commit()
 
     def get(self, side: ModelSide) -> dict[str, Any] | None:
@@ -86,8 +97,9 @@ class SettingsStore:
             row = connection.execute(
                 """
                 SELECT role_label, description, system_prompt, provider, model,
-                       cwd, harness, write_files, generation_parameters,
-                       has_source_code_access, can_use_tools, response_display
+                       cwd, harness, write_files, run_commands,
+                       generation_parameters, has_source_code_access,
+                       can_use_tools, response_display
                 FROM side_settings
                 WHERE side = ?
                 """,
@@ -107,14 +119,15 @@ class SettingsStore:
         cwd = str(payload.get("cwd", "") or "")
         harness = str(payload.get("harness", "none") or "none")
         write_files = 1 if payload.get("write_files") else 0
+        run_commands = 1 if payload.get("run_commands") else 0
         with self._connect() as connection:
             connection.execute(
                 """
                 INSERT INTO side_settings (
                     side, role_label, description, system_prompt, provider, model,
-                    cwd, harness, write_files, generation_parameters,
+                    cwd, harness, write_files, run_commands, generation_parameters,
                     has_source_code_access, can_use_tools, response_display
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(side) DO UPDATE SET
                     role_label = excluded.role_label,
                     description = excluded.description,
@@ -124,6 +137,7 @@ class SettingsStore:
                     cwd = excluded.cwd,
                     harness = excluded.harness,
                     write_files = excluded.write_files,
+                    run_commands = excluded.run_commands,
                     generation_parameters = excluded.generation_parameters,
                     has_source_code_access = excluded.has_source_code_access,
                     can_use_tools = excluded.can_use_tools,
@@ -139,6 +153,7 @@ class SettingsStore:
                     cwd,
                     harness,
                     write_files,
+                    run_commands,
                     json.dumps(generation_parameters, sort_keys=True),
                     1 if flags.get("has_source_code_access") else 0,
                     1 if flags.get("can_use_tools") else 0,
@@ -183,6 +198,7 @@ def _row_to_mapping(row: sqlite3.Row) -> dict[str, Any]:
     cwd = row["cwd"] if "cwd" in keys else ""
     harness = row["harness"] if "harness" in keys else "none"
     write_files = bool(row["write_files"]) if "write_files" in keys else False
+    run_commands = bool(row["run_commands"]) if "run_commands" in keys else False
     return {
         "role_label": row["role_label"],
         "description": row["description"],
@@ -192,6 +208,7 @@ def _row_to_mapping(row: sqlite3.Row) -> dict[str, Any]:
         "cwd": str(cwd or ""),
         "harness": str(harness or "none"),
         "write_files": write_files,
+        "run_commands": run_commands,
         "generation_parameters": json.loads(row["generation_parameters"]),
         "capability_flags": {
             "has_source_code_access": bool(row["has_source_code_access"]),

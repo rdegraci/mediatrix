@@ -107,9 +107,12 @@ Each side has a **Harness** dropdown:
 
 Defaults: LLM A → None; LLM B (Developer) → Built-In. Built-In requires a non-empty cwd or Send fails.
 
-Each side also has a **Write Files** checkbox. When checked, Built-In may use `write_file` and `mkdir` under cwd. Defaults: LLM A → off; LLM B → on.
+Each side also has:
 
-Built-In tools: `echo`, `list_dir`, `read_file`, `search` (rg then grep); plus `write_file` and `mkdir` when Write Files is on. Tool chatter goes to Raw stream / session logs; the working panel gets the final reply only.
+- **Write Files** — when checked, Built-In may use `write_file`, `mkdir`, and `str_replace` under cwd. Defaults: LLM A → off; LLM B → on.
+- **Run Commands** — when checked, Built-In may use allowlisted `run_command` under cwd (pytest, ruff, mypy, pyright, tsc, make, `python -m …`, and limited `npm`/`npx`). Defaults: LLM A → off; LLM B → on.
+
+Built-In tools: `echo`, `list_dir`, `read_file` (optional line `offset`/`limit`), `search` (rg then grep); plus `write_file`, `mkdir`, and `str_replace` when Write Files is on; plus `run_command` when Run Commands is on. Prefer `str_replace` for edits and `write_file` for new files. Tool chatter goes to Raw stream / session logs; the working panel gets the final reply only.
 
 ## Model providers
 

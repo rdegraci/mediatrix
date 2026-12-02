@@ -35,6 +35,7 @@ _DEFAULT_BY_SIDE: dict[ModelSide, dict[str, Any]] = {
         "cwd": "",
         "harness": CodingHarness.NONE.value,
         "write_files": False,
+        "run_commands": False,
         "generation_parameters": dict(_DEFAULT_GENERATION_PARAMETERS),
         "capability_flags": {
             "has_source_code_access": False,
@@ -51,6 +52,7 @@ _DEFAULT_BY_SIDE: dict[ModelSide, dict[str, Any]] = {
         "cwd": "",
         "harness": CodingHarness.BUILT_IN.value,
         "write_files": True,
+        "run_commands": True,
         "generation_parameters": dict(_DEFAULT_GENERATION_PARAMETERS),
         "capability_flags": {
             "has_source_code_access": False,
@@ -100,6 +102,7 @@ def normalize_side_settings(settings: Mapping[str, Any]) -> dict[str, Any]:
         "cwd",
         "harness",
         "write_files",
+        "run_commands",
         "generation_parameters",
         "capability_flags",
         "response_display",
@@ -122,7 +125,12 @@ def normalize_side_settings(settings: Mapping[str, Any]) -> dict[str, Any]:
     harness = CodingHarness.from_value(
         settings.get("harness", CodingHarness.NONE.value)
     )
-    write_files = normalize_write_files(settings.get("write_files", False))
+    write_files = normalize_bool_setting(
+        settings.get("write_files", False), field="write_files"
+    )
+    run_commands = normalize_bool_setting(
+        settings.get("run_commands", False), field="run_commands"
+    )
 
     generation_parameters = parse_generation_parameters(
         settings.get("generation_parameters", {})
@@ -146,6 +154,7 @@ def normalize_side_settings(settings: Mapping[str, Any]) -> dict[str, Any]:
         "cwd": cwd,
         "harness": harness.value,
         "write_files": write_files,
+        "run_commands": run_commands,
         "generation_parameters": generation_parameters,
         "capability_flags": flags.to_mapping(),
         "response_display": response_display.value,
@@ -168,7 +177,17 @@ def normalize_cwd(value: object) -> str:
 
 
 def normalize_write_files(value: object) -> bool:
-    """Return whether write_file/mkdir harness tools are allowed."""
+    """Return whether write_file/mkdir/str_replace harness tools are allowed."""
+    return normalize_bool_setting(value, field="write_files")
+
+
+def normalize_run_commands(value: object) -> bool:
+    """Return whether allowlisted run_command is allowed."""
+    return normalize_bool_setting(value, field="run_commands")
+
+
+def normalize_bool_setting(value: object, *, field: str) -> bool:
+    """Normalize a checkbox-style boolean settings field."""
     if isinstance(value, bool):
         return value
     if isinstance(value, (int, float)) and value in {0, 1}:
@@ -179,4 +198,4 @@ def normalize_write_files(value: object) -> bool:
             return True
         if normalized in {"", "0", "false", "no", "off"}:
             return False
-    raise ValueError("write_files must be a boolean")
+    raise ValueError(f"{field} must be a boolean")

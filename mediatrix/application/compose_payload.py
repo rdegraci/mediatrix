@@ -63,12 +63,14 @@ def compose_payload(
     cwd = str(target_settings.get("cwd", "") or "")
     harness = str(target_settings.get("harness", "none") or "none")
     write_files = bool(target_settings.get("write_files"))
+    run_commands = bool(target_settings.get("run_commands"))
     system_content = apply_capability_reminders(
         role.standing_system_text(),
         flags,
         cwd=cwd,
         harness=harness,
         write_files=write_files,
+        run_commands=run_commands,
     )
     messages: list[dict[str, str]] = []
     if system_content.strip():

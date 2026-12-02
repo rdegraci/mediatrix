@@ -342,6 +342,7 @@ def _settings_from_form(form: Any) -> dict[str, Any]:
     cwd = str(form.get("cwd", "")).strip()
     harness = str(form.get("harness", "none") or "none")
     write_files = _checkbox_checked(form.get("write_files"))
+    run_commands = _checkbox_checked(form.get("run_commands"))
     return {
         "role_label": str(form.get("role_label", "")),
         "description": str(form.get("description", "")),
@@ -351,6 +352,7 @@ def _settings_from_form(form: Any) -> dict[str, Any]:
         "cwd": cwd,
         "harness": harness,
         "write_files": write_files,
+        "run_commands": run_commands,
         "generation_parameters": {
             "temperature": number("temperature", 0.7),
             "max_tokens": number("max_tokens", 4096),
@@ -382,6 +384,7 @@ def _settings_from_form_lenient(form: Any) -> dict[str, Any]:
         cwd = str(form.get("cwd", "") or "").strip()
         harness = str(form.get("harness", "none") or "none")
         write_files = _checkbox_checked(form.get("write_files"))
+        run_commands = _checkbox_checked(form.get("run_commands"))
         params: dict[str, float | int] = {
             "temperature": 0.7,
             "max_tokens": 4096,
@@ -408,6 +411,7 @@ def _settings_from_form_lenient(form: Any) -> dict[str, Any]:
             "cwd": cwd,
             "harness": harness,
             "write_files": write_files,
+            "run_commands": run_commands,
             "generation_parameters": params,
             "capability_flags": {
                 "has_source_code_access": bool(cwd),

@@ -45,6 +45,7 @@ def _full_settings(**overrides: object) -> dict[str, object]:
         "cwd": "",
         "harness": "none",
         "write_files": False,
+        "run_commands": False,
         "generation_parameters": {
             "temperature": 0.2,
             "max_tokens": 1024,
@@ -69,6 +70,7 @@ def test_defaults_are_final_result_only_for_both_sides(store: SettingsStore) -> 
         if side is ModelSide.A:
             assert loaded["harness"] == "none"
             assert loaded["write_files"] is False
+            assert loaded["run_commands"] is False
             assert loaded["capability_flags"] == {
                 "has_source_code_access": False,
                 "can_use_tools": False,
@@ -76,6 +78,7 @@ def test_defaults_are_final_result_only_for_both_sides(store: SettingsStore) -> 
         else:
             assert loaded["harness"] == "built_in"
             assert loaded["write_files"] is True
+            assert loaded["run_commands"] is True
             assert loaded["capability_flags"] == {
                 "has_source_code_access": False,
                 "can_use_tools": True,
@@ -114,6 +117,21 @@ def test_write_files_normalize_and_defaults() -> None:
     assert default_settings_for_side(ModelSide.B)["write_files"] is True
     with pytest.raises(ValueError, match="write_files"):
         normalize_side_settings(_full_settings(write_files="maybe"))
+
+
+def test_run_commands_normalize_and_defaults() -> None:
+    assert (
+        normalize_side_settings(_full_settings(run_commands=True))["run_commands"]
+        is True
+    )
+    assert (
+        normalize_side_settings(_full_settings(run_commands=False))["run_commands"]
+        is False
+    )
+    assert default_settings_for_side(ModelSide.A)["run_commands"] is False
+    assert default_settings_for_side(ModelSide.B)["run_commands"] is True
+    with pytest.raises(ValueError, match="run_commands"):
+        normalize_side_settings(_full_settings(run_commands="maybe"))
 
 
 def test_model_role_and_capability_validation() -> None:
@@ -269,6 +287,8 @@ def test_settings_page_renders_separate_ab_forms(store: SettingsStore) -> None:
     assert ">None<" in html
     assert 'name="write_files"' in html
     assert "Write Files" in html
+    assert 'name="run_commands"' in html
+    assert "Run Commands" in html
     assert "Save LLM A" in html
     assert "Reset LLM B to defaults" in html
     assert "Left Role" in html
@@ -293,6 +313,7 @@ def test_settings_form_post_persists_and_redisplays(tmp_path: Path) -> None:
                 "cwd": str(tmp_path / "proj"),
                 "harness": "built_in",
                 "write_files": "1",
+                "run_commands": "1",
                 "temperature": "0.25",
                 "max_tokens": "512",
                 "top_p": "0.95",
@@ -312,6 +333,7 @@ def test_settings_form_post_persists_and_redisplays(tmp_path: Path) -> None:
         assert 'value="built_in" selected' in page.text
         assert 'value="xai" selected' in page.text
         assert 'id="b-write_files" name="write_files" checked' in page.text
+        assert 'id="b-run_commands" name="run_commands" checked' in page.text
 
         api = client.get("/api/settings").json()["b"]
         assert api["role_label"] == "Dev Persist"
@@ -319,6 +341,7 @@ def test_settings_form_post_persists_and_redisplays(tmp_path: Path) -> None:
         assert api["provider"] == "xai"
         assert api["harness"] == "built_in"
         assert api["write_files"] is True
+        assert api["run_commands"] is True
         assert api["response_display"] == "live_stream"
 
         invalid = client.post(

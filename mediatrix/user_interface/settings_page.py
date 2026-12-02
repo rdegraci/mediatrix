@@ -157,6 +157,7 @@ def _render_side_form(side: ModelSide, settings: Mapping[str, Any]) -> str:
     live_selected = " selected" if response_display == "live_stream" else ""
     cwd_value = escape(str(settings.get("cwd", "") or ""))
     write_files_checked = " checked" if settings.get("write_files") else ""
+    run_commands_checked = " checked" if settings.get("run_commands") else ""
 
     return f"""
       <section class="col-md-6" data-settings-side="{escape(side_key)}">
@@ -216,7 +217,19 @@ def _render_side_form(side: ModelSide, settings: Mapping[str, Any]) -> str:
               Write Files
             </label>
             <div class="form-text">
-              When checked, Built-In harness may use write_file and mkdir under cwd.
+              When checked, Built-In harness may use write_file, mkdir, and
+              str_replace under cwd.
+            </div>
+          </div>
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" value="1"
+                   id="{side_key}-run_commands" name="run_commands"{run_commands_checked}>
+            <label class="form-check-label" for="{side_key}-run_commands">
+              Run Commands
+            </label>
+            <div class="form-text">
+              When checked, Built-In harness may run allowlisted verification
+              commands (pytest, ruff, mypy, and similar) under cwd.
             </div>
           </div>
           <fieldset>

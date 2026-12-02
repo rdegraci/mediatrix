@@ -14,6 +14,7 @@ from mediatrix.domain.model_role import ModelRole
 from mediatrix.infrastructure.built_in_harness import (
     openai_tool_schemas,
     require_cwd_for_harness,
+    run_commands_enabled,
     run_tool_call,
     write_files_enabled,
 )
@@ -28,7 +29,7 @@ from mediatrix.infrastructure.stream_buffer import StreamEvent
 
 logger = logging.getLogger(__name__)
 
-MAX_ROUNDS = 8
+MAX_ROUNDS = 32
 
 ModelComplete = Callable[[PreparedChatRequest], ChatCompletionResult]
 
@@ -53,6 +54,7 @@ def seed_harness_context(
         cwd=cwd,
         harness=str(settings.get("harness", "built_in")),
         write_files=write_files_enabled(settings),
+        run_commands=run_commands_enabled(settings),
     )
     context = HarnessContext(instructions)
     prior: list[dict[str, Any]] = []
@@ -77,6 +79,7 @@ def run_harness_turn(
     """Run the Built-In tool loop and return final text plus raw stream events."""
     cwd = require_cwd_for_harness(dict(settings))
     allow_writes = write_files_enabled(settings)
+    allow_commands = run_commands_enabled(settings)
     model_name = model if model is not None else str(settings.get("model", "")).strip()
     if not model_name:
         raise ValueError("target settings require a non-empty model")
@@ -98,7 +101,10 @@ def run_harness_turn(
     if not isinstance(generation, Mapping):
         raise ValueError("generation_parameters must be a mapping")
     parameters = dict(generation)
-    parameters["tools"] = openai_tool_schemas(write_files=allow_writes)
+    parameters["tools"] = openai_tool_schemas(
+        write_files=allow_writes,
+        run_commands=allow_commands,
+    )
     parameters["tool_choice"] = "auto"
 
     events: list[StreamEvent] = []
@@ -137,6 +143,7 @@ def run_harness_turn(
                     },
                     cwd=cwd,
                     write_files=allow_writes,
+                    run_commands=allow_commands,
                 )
                 content = json.dumps(tool_result, sort_keys=True)
                 events.append(StreamEvent.tool(content, raw=content))

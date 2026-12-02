@@ -29,6 +29,7 @@ def _settings(tmp_path: Path, **overrides: object) -> dict[str, object]:
         "cwd": str(tmp_path),
         "harness": "built_in",
         "write_files": True,
+        "run_commands": True,
         "generation_parameters": {"temperature": 0.1, "max_tokens": 256},
         "capability_flags": {
             "has_source_code_access": True,
@@ -77,6 +78,8 @@ def test_harness_turn_tool_then_final(tmp_path: Path) -> None:
         schema["function"]["name"] for schema in calls[0].parameters["tools"]
     }
     assert "write_file" in tool_names
+    assert "str_replace" in tool_names
+    assert "run_command" in tool_names
 
 
 def test_harness_turn_omits_write_tools_when_disabled(tmp_path: Path) -> None:
@@ -87,7 +90,7 @@ def test_harness_turn_omits_write_tools_when_disabled(tmp_path: Path) -> None:
         return ChatCompletionResult(content="ok", finish_reason="stop")
 
     reply, _events = run_harness_turn(
-        settings=_settings(tmp_path, write_files=False),
+        settings=_settings(tmp_path, write_files=False, run_commands=False),
         history=(),
         composed_user_text="list files",
         complete=complete,
@@ -98,6 +101,8 @@ def test_harness_turn_omits_write_tools_when_disabled(tmp_path: Path) -> None:
     }
     assert "write_file" not in tool_names
     assert "mkdir" not in tool_names
+    assert "str_replace" not in tool_names
+    assert "run_command" not in tool_names
     assert "read_file" in tool_names
 
 

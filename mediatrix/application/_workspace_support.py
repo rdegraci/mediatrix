@@ -148,12 +148,14 @@ def build_prepared_request(
     cwd = str(settings.get("cwd", "") or "")
     harness = str(settings.get("harness", "none") or "none")
     write_files = bool(settings.get("write_files"))
+    run_commands = bool(settings.get("run_commands"))
     system_content = apply_capability_reminders(
         system_prompt,
         flags,
         cwd=cwd,
         harness=harness,
         write_files=write_files,
+        run_commands=run_commands,
     )
 
     messages: list[dict[str, str]] = []
