@@ -53,12 +53,13 @@ class SettingsPage:
         )
         return (
             "<!DOCTYPE html>\n"
-            '<html lang="en">\n'
+            '<html lang="en" data-bs-theme="dark">\n'
             "<head>\n"
             '  <meta charset="utf-8">\n'
             '  <meta name="viewport" content="width=device-width, initial-scale=1">\n'
             "  <title>Mediatrix Settings</title>\n"
             '  <link rel="stylesheet" href="/vendor/bootstrap/css/bootstrap.min.css">\n'
+            '  <link rel="stylesheet" href="/static/app.css">\n'
             "</head>\n"
             '<body class="p-4">\n'
             '  <main class="container">\n'

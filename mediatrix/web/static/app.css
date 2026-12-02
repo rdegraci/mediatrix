@@ -1,4 +1,16 @@
-/* Workspace styling on top of vendored Bootstrap. */
+/* Workspace styling on top of vendored Bootstrap (dark via data-bs-theme). */
+html, body {
+  min-height: 100%;
+  background-color: var(--bs-body-bg);
+  color: var(--bs-body-color);
+}
+
+.generating-indicator {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1;
+}
+
 .artifact-text {
   min-height: 16rem;
   font-size: 0.9rem;

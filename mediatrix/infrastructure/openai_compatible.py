@@ -30,6 +30,7 @@ from collections.abc import Iterator, Mapping, MutableMapping
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 CHAT_COMPLETIONS_PATH = "/chat/completions"
@@ -247,10 +248,28 @@ class OpenAICompatibleTransport:
             headers["Authorization"] = f"Bearer {self._api_key}"
         return headers
 
+    def _adapt_payload(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Provider-specific request tweaks for OpenAI Chat Completions."""
+        adapted = dict(payload)
+        host = (urlparse(self._base_url).hostname or "").lower()
+        if not host.endswith("openai.com"):
+            return adapted
+        # Newer OpenAI models reject max_tokens; they want max_completion_tokens.
+        if "max_tokens" in adapted:
+            if "max_completion_tokens" not in adapted:
+                adapted["max_completion_tokens"] = adapted.pop("max_tokens")
+            else:
+                adapted.pop("max_tokens", None)
+        # Function tools on Chat Completions require reasoning_effort=none
+        # for reasoning models (e.g. gpt-6-luna).
+        if adapted.get("tools") and "reasoning_effort" not in adapted:
+            adapted["reasoning_effort"] = "none"
+        return adapted
+
     def _build_request(
         self, prepared: PreparedChatRequest, *, stream: bool
     ) -> tuple[Request, dict[str, Any]]:
-        payload = prepared.to_payload()
+        payload = self._adapt_payload(prepared.to_payload())
         payload["stream"] = stream
         body = json.dumps(payload).encode("utf-8")
         request = Request(

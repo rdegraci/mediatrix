@@ -53,19 +53,26 @@ class ArtifactPanelB:
 
     def render(self, artifact_text: str | None = None, *, session_store: SessionStore | None = None) -> str:
         status = self.status
-        text = artifact_text if artifact_text is not None else self.current_text
+        if artifact_text is not None:
+            text = artifact_text
+        elif status.is_generating:
+            text = status.panel_text
+        else:
+            text = self.current_text
         indicator = GeneratingIndicator(self.side, status=status).render()
         last_sent = LastSentLabel(self.side, store=session_store).render()
         history = HistoryModal(self.side).render()
         return f"""
 <section class="artifact-panel" data-side="b">
   <div class="d-flex justify-content-between align-items-center mb-2">
-    <label class="form-label mb-0" for="artifact-b">LLM B</label>
+    <div class="d-flex align-items-center gap-2">
+      <label class="form-label mb-0" for="artifact-b">LLM B</label>
+      {indicator}
+    </div>
     <button type="button" class="btn btn-sm btn-outline-secondary"
             data-bs-toggle="modal" data-bs-target="#history-modal-b"
             data-history-open="b">History</button>
   </div>
-  {indicator}
   <textarea class="form-control artifact-text" id="artifact-b" data-side="b"
             data-revision="{self.revision}" data-saved-revision="{self.revision}" rows="12">
 {escape(text)}</textarea>

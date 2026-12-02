@@ -29,7 +29,7 @@ class WorkspacePage:
     def render(self, *, text_a: str | None = None, text_b: str | None = None) -> str:
         store = self._session_store
         return f"""<!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-bs-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">

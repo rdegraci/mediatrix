@@ -64,7 +64,7 @@
 - Above each panel: History control
 - Below each panel: Last-sent timestamp (absolute or relative)
 - Default: final-result-only — buffer the whole stream; do not put intermediate tokens, CoT, or tool chatter into the working panel
-- While generating: show “Generating…” / spinner; leave prior artifact visible until the stream completes, then replace with the final message only
+- While generating: show a spinner immediately to the right of the “LLM A” / “LLM B” title; leave prior artifact visible until the stream completes, then replace with the final message only
 - Optional secondary Raw stream view (collapsed by default) for inspection
 - Final-result-only default can be overridden per model in Settings
 ### History modal

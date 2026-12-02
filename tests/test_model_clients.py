@@ -248,6 +248,45 @@ def test_prepared_chat_request_round_trip():
     assert len(payload["messages"]) == 2
 
 
+def test_openai_host_adapts_token_limit_and_tool_reasoning(http_fixture):
+    from mediatrix.infrastructure.openai_compatible import OpenAICompatibleTransport
+
+    base_url, handler = http_fixture
+    transport = OpenAICompatibleTransport(
+        base_url=base_url,
+        api_key=SECRET,
+        timeout=5.0,
+    )
+    transport._base_url = "https://api.openai.com/v1"
+    adapted = transport._adapt_payload(
+        {
+            "model": "gpt-6-luna",
+            "messages": [],
+            "max_tokens": 64,
+            "tools": [{"type": "function"}],
+            "stream": False,
+        }
+    )
+    assert "max_tokens" not in adapted
+    assert adapted["max_completion_tokens"] == 64
+    assert adapted["reasoning_effort"] == "none"
+
+    other = OpenAICompatibleTransport(base_url=base_url, timeout=5.0)
+    kept = other._adapt_payload(
+        {
+            "model": "grok",
+            "messages": [],
+            "max_tokens": 64,
+            "tools": [{"type": "function"}],
+            "stream": False,
+        }
+    )
+    assert kept["max_tokens"] == 64
+    assert "max_completion_tokens" not in kept
+    assert "reasoning_effort" not in kept
+    assert handler is not None
+
+
 def test_clients_require_usable_base_url():
     with pytest.raises(ModelClientError):
         LocalModelClient(base_url="   ")

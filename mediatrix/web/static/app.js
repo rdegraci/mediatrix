@@ -25,11 +25,15 @@
     const el = document.querySelector(`.generating-indicator[data-side="${side}"]`);
     if (!el) return;
     el.classList.toggle("d-none", !active);
-    el.classList.toggle("d-flex", active);
     el.hidden = !active;
     el.setAttribute("aria-hidden", String(!active));
-    el.setAttribute("role", "status");
-    el.textContent = active ? "Generating…" : "";
+    if (active) {
+      el.setAttribute("role", "status");
+      el.setAttribute("aria-live", "polite");
+    } else {
+      el.removeAttribute("role");
+      el.removeAttribute("aria-live");
+    }
   }
 
   function applyArtifact(side, data) {

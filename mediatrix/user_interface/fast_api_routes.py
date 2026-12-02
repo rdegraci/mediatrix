@@ -32,6 +32,7 @@ from mediatrix.domain.model_side import ModelSide
 from mediatrix.domain.working_artifact import WorkingArtifact
 from mediatrix.infrastructure.artifact_store import ArtifactStore
 from mediatrix.infrastructure.history_store import HistoryStore
+from mediatrix.infrastructure.openai_compatible import ModelClientError
 from mediatrix.infrastructure.session_store import SessionStore
 from mediatrix.infrastructure.settings_store import SettingsStore
 from mediatrix.user_interface.last_sent_label import LastSentLabel
@@ -252,12 +253,14 @@ def create_app(
             raise HTTPException(409, str(exc)) from exc
         except Exception as exc:
             snapshot = get_generation_status(target).to_mapping()
-            # Surface actionable config errors (missing API key, empty cwd, …).
-            detail_error = (
-                str(exc).strip()
-                if isinstance(exc, (RuntimeError, ValueError)) and str(exc).strip()
-                else "Model request failed; see the local session log."
-            )
+            # Surface actionable config / API errors (missing key, bad params, …).
+            if (
+                isinstance(exc, (RuntimeError, ValueError, ModelClientError))
+                and str(exc).strip()
+            ):
+                detail_error = str(exc).strip()
+            else:
+                detail_error = "Model request failed; see the local session log."
             raise HTTPException(502, detail={
                 "error": detail_error,
                 "side": target.value, "generating": snapshot["is_generating"],

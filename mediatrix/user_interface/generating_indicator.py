@@ -9,7 +9,7 @@ from mediatrix.domain.model_side import ModelSide
 
 
 class GeneratingIndicator:
-    """Show a target-side spinner or “Generating…” while a reply is in progress.
+    """Show a spinner beside the side title while a reply is in progress.
 
     Under the final-result-only default the previous artifact remains visible;
     this indicator is secondary feedback and does not rewrite panel content.
@@ -35,17 +35,21 @@ class GeneratingIndicator:
         return self.status.show_indicator
 
     def render(self) -> str:
-        """Render Bootstrap spinner markup, hidden when not generating."""
+        """Render an inline Bootstrap spinner, hidden when not generating."""
         side_key = escape(self.side.value)
-        if not self.visible:
-            return (
-                f'<div class="generating-indicator d-none" '
-                f'data-side="{side_key}" aria-hidden="true"></div>'
-            )
+        hidden_class = " d-none" if not self.visible else ""
+        aria_hidden = "true" if not self.visible else "false"
+        live = (
+            ' role="status" aria-live="polite"'
+            if self.visible
+            else ""
+        )
+        # Keep spinner markup in the DOM so client toggles do not rebuild it.
         return (
-            f'<div class="generating-indicator d-flex align-items-center gap-2" '
-            f'data-side="{side_key}" role="status" aria-live="polite">\n'
-            f'  <div class="spinner-border spinner-border-sm" aria-hidden="true"></div>\n'
-            f'  <span>Generating…</span>\n'
-            f"</div>"
+            f'<span class="generating-indicator{hidden_class}" '
+            f'data-side="{side_key}" aria-hidden="{aria_hidden}"{live}>'
+            f'<span class="spinner-border spinner-border-sm" aria-hidden="true">'
+            f"</span>"
+            f'<span class="visually-hidden">Generating…</span>'
+            f"</span>"
         )

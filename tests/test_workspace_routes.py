@@ -366,4 +366,4 @@ def test_browser_smoke_only_send_hits_model(
     assert "restoreHistory" in app_js
     # Generating indicator shows during Send; panel text only after success.
     assert "setGenerating" in app_js
-    assert "Generating…" in app_js
+    assert "spinner-border" in html

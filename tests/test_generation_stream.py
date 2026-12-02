@@ -96,7 +96,10 @@ def test_completion_replaces_prior_artifact() -> None:
     status.start("keep me until done")
     indicator = GeneratingIndicator(ModelSide.A, status=status)
     assert indicator.visible
-    assert "Generating…" in indicator.render()
+    markup = indicator.render()
+    assert "spinner-border" in markup
+    assert "Generating…" in markup
+    assert "d-none" not in markup
     assert status.panel_text == "keep me until done"
 
     final = buffer_final_result(
@@ -212,16 +215,28 @@ def test_panels_render_indicator_and_collapsed_raw_stream() -> None:
     )
     status_b.update_progress(answer_preview="live B")
 
-    html_a = ArtifactPanelA(status=status_a).render()
-    html_b = ArtifactPanelB(status=status_b).render()
+    panel_a = ArtifactPanelA(status=status_a)
+    panel_b = ArtifactPanelB(status=status_b)
+    html_a = panel_a.render()
+    html_b = panel_b.render()
+    stream_a = panel_a.render_stream()
 
+    assert "spinner-border" in html_a
     assert "Generating…" in html_a
     assert "left prior" in html_a
     assert 'data-side="a"' in html_a
-    assert "raw-stream-view" in html_a
-    assert "<details" in html_a
-    assert " open" not in html_a.split("raw-stream-view", 1)[1].split(">", 1)[0]
+    # Spinner sits beside the title, not on a line below it.
+    title_row_a = html_a.split("History</button>", 1)[0]
+    assert "LLM A" in title_row_a
+    assert "generating-indicator" in title_row_a
+    assert "raw-stream-view" in stream_a
+    assert "<details" in stream_a
+    assert " open" not in stream_a.split("raw-stream-view", 1)[1].split(">", 1)[0]
 
+    assert "spinner-border" in html_b
     assert "Generating…" in html_b
     assert "live B" in html_b
     assert "right prior" not in html_b
+    title_row_b = html_b.split("History</button>", 1)[0]
+    assert "LLM B" in title_row_b
+    assert "generating-indicator" in title_row_b
