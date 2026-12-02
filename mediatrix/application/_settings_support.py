@@ -34,6 +34,7 @@ _DEFAULT_BY_SIDE: dict[ModelSide, dict[str, Any]] = {
         "model": "",
         "cwd": "",
         "harness": CodingHarness.NONE.value,
+        "write_files": False,
         "generation_parameters": dict(_DEFAULT_GENERATION_PARAMETERS),
         "capability_flags": {
             "has_source_code_access": False,
@@ -49,6 +50,7 @@ _DEFAULT_BY_SIDE: dict[ModelSide, dict[str, Any]] = {
         "model": "",
         "cwd": "",
         "harness": CodingHarness.BUILT_IN.value,
+        "write_files": True,
         "generation_parameters": dict(_DEFAULT_GENERATION_PARAMETERS),
         "capability_flags": {
             "has_source_code_access": False,
@@ -97,6 +99,7 @@ def normalize_side_settings(settings: Mapping[str, Any]) -> dict[str, Any]:
         "model",
         "cwd",
         "harness",
+        "write_files",
         "generation_parameters",
         "capability_flags",
         "response_display",
@@ -119,6 +122,7 @@ def normalize_side_settings(settings: Mapping[str, Any]) -> dict[str, Any]:
     harness = CodingHarness.from_value(
         settings.get("harness", CodingHarness.NONE.value)
     )
+    write_files = normalize_write_files(settings.get("write_files", False))
 
     generation_parameters = parse_generation_parameters(
         settings.get("generation_parameters", {})
@@ -141,6 +145,7 @@ def normalize_side_settings(settings: Mapping[str, Any]) -> dict[str, Any]:
         "model": model,
         "cwd": cwd,
         "harness": harness.value,
+        "write_files": write_files,
         "generation_parameters": generation_parameters,
         "capability_flags": flags.to_mapping(),
         "response_display": response_display.value,
@@ -160,3 +165,18 @@ def normalize_cwd(value: object) -> str:
     if not path.is_absolute():
         path = Path.cwd() / path
     return str(path.resolve(strict=False))
+
+
+def normalize_write_files(value: object) -> bool:
+    """Return whether write_file/mkdir harness tools are allowed."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)) and value in {0, 1}:
+        return bool(value)
+    if isinstance(value, str):
+        normalized = value.strip().lower()
+        if normalized in {"1", "true", "yes", "on"}:
+            return True
+        if normalized in {"", "0", "false", "no", "off"}:
+            return False
+    raise ValueError("write_files must be a boolean")

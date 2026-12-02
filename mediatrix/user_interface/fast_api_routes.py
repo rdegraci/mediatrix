@@ -341,6 +341,7 @@ def _settings_from_form(form: Any) -> dict[str, Any]:
 
     cwd = str(form.get("cwd", "")).strip()
     harness = str(form.get("harness", "none") or "none")
+    write_files = _checkbox_checked(form.get("write_files"))
     return {
         "role_label": str(form.get("role_label", "")),
         "description": str(form.get("description", "")),
@@ -349,6 +350,7 @@ def _settings_from_form(form: Any) -> dict[str, Any]:
         "model": str(form.get("model", "")),
         "cwd": cwd,
         "harness": harness,
+        "write_files": write_files,
         "generation_parameters": {
             "temperature": number("temperature", 0.7),
             "max_tokens": number("max_tokens", 4096),
@@ -362,6 +364,16 @@ def _settings_from_form(form: Any) -> dict[str, Any]:
     }
 
 
+def _checkbox_checked(raw: Any) -> bool:
+    """Return True when an HTML checkbox field was submitted as checked."""
+    if raw is None or raw is False:
+        return False
+    if raw is True:
+        return True
+    text = str(raw).strip().lower()
+    return text in {"1", "true", "yes", "on"}
+
+
 def _settings_from_form_lenient(form: Any) -> dict[str, Any]:
     """Best-effort form snapshot for re-display after a validation error."""
     try:
@@ -369,6 +381,7 @@ def _settings_from_form_lenient(form: Any) -> dict[str, Any]:
     except (TypeError, ValueError):
         cwd = str(form.get("cwd", "") or "").strip()
         harness = str(form.get("harness", "none") or "none")
+        write_files = _checkbox_checked(form.get("write_files"))
         params: dict[str, float | int] = {
             "temperature": 0.7,
             "max_tokens": 4096,
@@ -394,6 +407,7 @@ def _settings_from_form_lenient(form: Any) -> dict[str, Any]:
             "model": str(form.get("model", "") or ""),
             "cwd": cwd,
             "harness": harness,
+            "write_files": write_files,
             "generation_parameters": params,
             "capability_flags": {
                 "has_source_code_access": bool(cwd),

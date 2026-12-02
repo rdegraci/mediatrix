@@ -32,12 +32,15 @@ def apply_capability_reminders(
     *,
     cwd: str = "",
     harness: str | CodingHarness = CodingHarness.NONE,
+    write_files: bool = False,
 ) -> str:
     """Append reminders for cwd/disk access and harness selection."""
     if not isinstance(system_prompt, str):
         raise ValueError("system_prompt must be a string")
     if not isinstance(cwd, str):
         raise ValueError("cwd must be a string")
+    if not isinstance(write_files, bool):
+        raise ValueError("write_files must be a boolean")
     # flags retained for callers; harness drives tool reminders.
     if not isinstance(flags, (CapabilityFlags, dict)):
         raise ValueError("flags must be CapabilityFlags or a mapping")
@@ -52,7 +55,9 @@ def apply_capability_reminders(
     else:
         reminders.append(NO_DISK_ACCESS_REMINDER)
     if selected is CodingHarness.BUILT_IN:
-        reminders.append(harness_system_note(cwd=cwd_text))
+        reminders.append(
+            harness_system_note(cwd=cwd_text, write_files=write_files)
+        )
     else:
         reminders.append(NO_HARNESS_REMINDER)
     reminder_block = "\n".join(reminders)

@@ -25,6 +25,8 @@ _TOOL_CONTRACTS: dict[str, dict[str, str]] = {
     "mkdir": {"path": "string"},
 }
 
+_WRITE_TOOLS = frozenset({"write_file", "mkdir"})
+
 
 def harness_enabled(settings: Mapping[str, Any] | None) -> bool:
     """Return True when Settings select the Built-In harness."""
@@ -47,15 +49,26 @@ def require_cwd_for_harness(settings: Mapping[str, Any]) -> str:
     return cwd
 
 
-def tool_catalog() -> dict[str, dict[str, str]]:
+def write_files_enabled(settings: Mapping[str, Any] | None) -> bool:
+    """Return True when Settings allow write_file/mkdir tools."""
+    if not settings:
+        return False
+    return bool(settings.get("write_files"))
+
+
+def tool_catalog(*, write_files: bool = True) -> dict[str, dict[str, str]]:
     """Return the built-in tool name → argument contract map."""
-    return {name: contract.copy() for name, contract in _TOOL_CONTRACTS.items()}
+    return {
+        name: contract.copy()
+        for name, contract in _TOOL_CONTRACTS.items()
+        if write_files or name not in _WRITE_TOOLS
+    }
 
 
-def openai_tool_schemas() -> list[dict[str, Any]]:
+def openai_tool_schemas(*, write_files: bool = True) -> list[dict[str, Any]]:
     """OpenAI-compatible tools array for Chat Completions."""
     schemas: list[dict[str, Any]] = []
-    for name, contract in _TOOL_CONTRACTS.items():
+    for name, contract in tool_catalog(write_files=write_files).items():
         properties = {
             key: {"type": "string", "description": f"{name} argument {key}"}
             for key in contract
@@ -77,14 +90,19 @@ def openai_tool_schemas() -> list[dict[str, Any]]:
     return schemas
 
 
-def harness_system_note(*, cwd: str) -> str:
+def harness_system_note(*, cwd: str, write_files: bool = True) -> str:
     """Standing note injected when Built-In harness is selected."""
-    tools = ", ".join(sorted(tool_catalog()))
+    tools = ", ".join(sorted(tool_catalog(write_files=write_files)))
     if cwd.strip():
+        disk = (
+            f"Reads, writes, and searches are limited to cwd {cwd}."
+            if write_files
+            else f"Reads and searches are limited to cwd {cwd}; writes are disabled."
+        )
         return (
             "Harness: Built-In coding harness is enabled. "
             f"Available tools: {tools}. "
-            f"Reads, writes, and searches are limited to cwd {cwd}."
+            f"{disk}"
         )
     return (
         "Harness: Built-In coding harness is enabled, but cwd is empty so "
@@ -113,12 +131,19 @@ def run_tool_call(
     call: dict[str, Any],
     *,
     cwd: str,
+    write_files: bool = True,
 ) -> dict[str, Any]:
     """Execute one harness tool call, sandboxed when cwd is set."""
     call_id = call.get("id")
     name = call.get("tool") or call.get("name")
     if not isinstance(name, str) or name not in _TOOL_CONTRACTS:
         return _error(call_id, "UnknownTool", f"Unknown tool: {name!r}")
+    if name in _WRITE_TOOLS and not write_files:
+        return _error(
+            call_id,
+            "WriteFilesDisabled",
+            f"Tool {name!r} requires Write Files to be enabled in Settings",
+        )
 
     contract = _TOOL_CONTRACTS[name]
     args = call.get("args") or call.get("arguments")
@@ -147,8 +172,11 @@ def run_tool_calls(
     calls: list[dict[str, Any]],
     *,
     cwd: str,
+    write_files: bool = True,
 ) -> list[dict[str, Any]]:
-    return [run_tool_call(call, cwd=cwd) for call in calls]
+    return [
+        run_tool_call(call, cwd=cwd, write_files=write_files) for call in calls
+    ]
 
 
 def _tool_description(name: str) -> str:

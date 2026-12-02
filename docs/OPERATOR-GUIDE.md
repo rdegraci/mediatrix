@@ -107,7 +107,9 @@ Each side has a **Harness** dropdown:
 
 Defaults: LLM A → None; LLM B (Developer) → Built-In. Built-In requires a non-empty cwd or Send fails.
 
-Built-In tools: `echo`, `list_dir`, `read_file`, `search` (rg then grep), `write_file`, `mkdir`. Tool chatter goes to Raw stream / session logs; the working panel gets the final reply only.
+Each side also has a **Write Files** checkbox. When checked, Built-In may use `write_file` and `mkdir` under cwd. Defaults: LLM A → off; LLM B → on.
+
+Built-In tools: `echo`, `list_dir`, `read_file`, `search` (rg then grep); plus `write_file` and `mkdir` when Write Files is on. Tool chatter goes to Raw stream / session logs; the working panel gets the final reply only.
 
 ## Model providers
 

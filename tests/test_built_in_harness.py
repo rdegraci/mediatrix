@@ -11,10 +11,12 @@ from mediatrix.domain.coding_harness import CodingHarness
 from mediatrix.infrastructure import built_in_harness as harness_mod
 from mediatrix.infrastructure.built_in_harness import (
     harness_enabled,
+    openai_tool_schemas,
     require_cwd_for_harness,
     resolve_under_cwd,
     run_tool_call,
     tool_catalog,
+    write_files_enabled,
 )
 
 
@@ -40,6 +42,16 @@ def test_tool_catalog_includes_write_tools() -> None:
         "write_file",
         "mkdir",
     }
+    assert set(tool_catalog(write_files=False)) == {
+        "echo",
+        "read_file",
+        "list_dir",
+        "search",
+    }
+    names = {schema["function"]["name"] for schema in openai_tool_schemas(write_files=False)}
+    assert names == {"echo", "read_file", "list_dir", "search"}
+    assert write_files_enabled({"write_files": True}) is True
+    assert write_files_enabled({"write_files": False}) is False
 
 
 def test_resolve_under_cwd_blocks_escape(tmp_path: Path) -> None:
@@ -98,6 +110,31 @@ def test_write_escape_rejected(tmp_path: Path) -> None:
     )
     assert result["ok"] is False
     assert result["error"]["code"] == "ToolFailure"
+
+
+def test_write_tools_blocked_when_write_files_off(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    denied = run_tool_call(
+        {
+            "id": "1",
+            "tool": "write_file",
+            "args": {"path": "x.txt", "content": "no"},
+        },
+        cwd=str(root),
+        write_files=False,
+    )
+    assert denied["ok"] is False
+    assert denied["error"]["code"] == "WriteFilesDisabled"
+    assert not (root / "x.txt").exists()
+
+    mkdir_denied = run_tool_call(
+        {"id": "2", "tool": "mkdir", "args": {"path": "src"}},
+        cwd=str(root),
+        write_files=False,
+    )
+    assert mkdir_denied["ok"] is False
+    assert mkdir_denied["error"]["code"] == "WriteFilesDisabled"
 
 
 def test_disk_tools_require_cwd() -> None:

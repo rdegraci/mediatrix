@@ -145,6 +145,7 @@ def test_compose_payload_includes_enabled_reminders_without_tools() -> None:
     target = _target_settings(
         cwd="/tmp/mediatrix-project",
         harness="built_in",
+        write_files=True,
         capability_flags={
             "has_source_code_access": True,
             "can_use_tools": True,
@@ -158,7 +159,7 @@ def test_compose_payload_includes_enabled_reminders_without_tools() -> None:
     )
     system = prepared.messages[0]["content"]
     assert disk_cwd_reminder("/tmp/mediatrix-project") in system
-    assert harness_system_note(cwd="/tmp/mediatrix-project") in system
+    assert harness_system_note(cwd="/tmp/mediatrix-project", write_files=True) in system
     assert prepared.messages[-1]["content"] == "go\n\nartifact"
 
 
@@ -203,9 +204,20 @@ def test_apply_capability_reminders_inclusion_and_omission() -> None:
         CapabilityFlags(has_source_code_access=True, can_use_tools=True),
         cwd="/repo",
         harness="built_in",
+        write_files=True,
     )
     assert disk_cwd_reminder("/repo") in both
-    assert harness_system_note(cwd="/repo") in both
+    assert harness_system_note(cwd="/repo", write_files=True) in both
+
+    read_only = apply_capability_reminders(
+        base,
+        CapabilityFlags(has_source_code_access=True, can_use_tools=True),
+        cwd="/repo",
+        harness="built_in",
+        write_files=False,
+    )
+    assert harness_system_note(cwd="/repo", write_files=False) in read_only
+    assert "writes are disabled" in read_only
 
     reminders_only = apply_capability_reminders(
         "   ",

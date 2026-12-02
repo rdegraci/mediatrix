@@ -28,6 +28,7 @@ def _settings(tmp_path: Path, **overrides: object) -> dict[str, object]:
         "model": "gpt-test",
         "cwd": str(tmp_path),
         "harness": "built_in",
+        "write_files": True,
         "generation_parameters": {"temperature": 0.1, "max_tokens": 256},
         "capability_flags": {
             "has_source_code_access": True,
@@ -72,6 +73,32 @@ def test_harness_turn_tool_then_final(tmp_path: Path) -> None:
     assert any(event.kind.value == "tool" for event in events)
     assert events[-1].kind.value == "done"
     assert calls[0].parameters.get("tools")
+    tool_names = {
+        schema["function"]["name"] for schema in calls[0].parameters["tools"]
+    }
+    assert "write_file" in tool_names
+
+
+def test_harness_turn_omits_write_tools_when_disabled(tmp_path: Path) -> None:
+    calls: list[PreparedChatRequest] = []
+
+    def complete(prepared: PreparedChatRequest) -> ChatCompletionResult:
+        calls.append(prepared)
+        return ChatCompletionResult(content="ok", finish_reason="stop")
+
+    reply, _events = run_harness_turn(
+        settings=_settings(tmp_path, write_files=False),
+        history=(),
+        composed_user_text="list files",
+        complete=complete,
+    )
+    assert reply == "ok"
+    tool_names = {
+        schema["function"]["name"] for schema in calls[0].parameters["tools"]
+    }
+    assert "write_file" not in tool_names
+    assert "mkdir" not in tool_names
+    assert "read_file" in tool_names
 
 
 def test_harness_turn_empty_cwd_fails(tmp_path: Path) -> None:

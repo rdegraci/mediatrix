@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS side_settings (
     model TEXT NOT NULL,
     cwd TEXT NOT NULL DEFAULT '',
     harness TEXT NOT NULL DEFAULT 'none',
+    write_files INTEGER NOT NULL DEFAULT 0 CHECK (write_files IN (0, 1)),
     generation_parameters TEXT NOT NULL,
     has_source_code_access INTEGER NOT NULL CHECK (has_source_code_access IN (0, 1)),
     can_use_tools INTEGER NOT NULL CHECK (can_use_tools IN (0, 1)),
@@ -66,6 +67,16 @@ class SettingsStore:
                     WHERE can_use_tools = 1 AND harness = 'none'
                     """
                 )
+            write_files_added = _ensure_column(
+                connection,
+                "write_files",
+                "INTEGER NOT NULL DEFAULT 0 CHECK (write_files IN (0, 1))",
+            )
+            # Product default: LLM B may write files.
+            if write_files_added:
+                connection.execute(
+                    "UPDATE side_settings SET write_files = 1 WHERE side = 'b'"
+                )
             connection.commit()
 
     def get(self, side: ModelSide) -> dict[str, Any] | None:
@@ -75,7 +86,7 @@ class SettingsStore:
             row = connection.execute(
                 """
                 SELECT role_label, description, system_prompt, provider, model,
-                       cwd, harness, generation_parameters,
+                       cwd, harness, write_files, generation_parameters,
                        has_source_code_access, can_use_tools, response_display
                 FROM side_settings
                 WHERE side = ?
@@ -95,14 +106,15 @@ class SettingsStore:
         provider = str(payload.get("provider", LlmProvider.OPENAI.value))
         cwd = str(payload.get("cwd", "") or "")
         harness = str(payload.get("harness", "none") or "none")
+        write_files = 1 if payload.get("write_files") else 0
         with self._connect() as connection:
             connection.execute(
                 """
                 INSERT INTO side_settings (
                     side, role_label, description, system_prompt, provider, model,
-                    cwd, harness, generation_parameters, has_source_code_access,
-                    can_use_tools, response_display
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    cwd, harness, write_files, generation_parameters,
+                    has_source_code_access, can_use_tools, response_display
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(side) DO UPDATE SET
                     role_label = excluded.role_label,
                     description = excluded.description,
@@ -111,6 +123,7 @@ class SettingsStore:
                     model = excluded.model,
                     cwd = excluded.cwd,
                     harness = excluded.harness,
+                    write_files = excluded.write_files,
                     generation_parameters = excluded.generation_parameters,
                     has_source_code_access = excluded.has_source_code_access,
                     can_use_tools = excluded.can_use_tools,
@@ -125,6 +138,7 @@ class SettingsStore:
                     str(payload["model"]),
                     cwd,
                     harness,
+                    write_files,
                     json.dumps(generation_parameters, sort_keys=True),
                     1 if flags.get("has_source_code_access") else 0,
                     1 if flags.get("can_use_tools") else 0,
@@ -168,6 +182,7 @@ def _row_to_mapping(row: sqlite3.Row) -> dict[str, Any]:
     provider = row["provider"] if "provider" in keys else LlmProvider.OPENAI.value
     cwd = row["cwd"] if "cwd" in keys else ""
     harness = row["harness"] if "harness" in keys else "none"
+    write_files = bool(row["write_files"]) if "write_files" in keys else False
     return {
         "role_label": row["role_label"],
         "description": row["description"],
@@ -176,6 +191,7 @@ def _row_to_mapping(row: sqlite3.Row) -> dict[str, Any]:
         "model": row["model"],
         "cwd": str(cwd or ""),
         "harness": str(harness or "none"),
+        "write_files": write_files,
         "generation_parameters": json.loads(row["generation_parameters"]),
         "capability_flags": {
             "has_source_code_access": bool(row["has_source_code_access"]),

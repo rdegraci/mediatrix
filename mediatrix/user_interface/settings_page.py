@@ -156,6 +156,7 @@ def _render_side_form(side: ModelSide, settings: Mapping[str, Any]) -> str:
     )
     live_selected = " selected" if response_display == "live_stream" else ""
     cwd_value = escape(str(settings.get("cwd", "") or ""))
+    write_files_checked = " checked" if settings.get("write_files") else ""
 
     return f"""
       <section class="col-md-6" data-settings-side="{escape(side_key)}">
@@ -206,6 +207,16 @@ def _render_side_form(side: ModelSide, settings: Mapping[str, Any]) -> str:
             <div class="form-text">
               Built-In attaches the app coding harness (list_dir, read_file,
               search, echo) scoped to cwd. None disables harness tools.
+            </div>
+          </div>
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" value="1"
+                   id="{side_key}-write_files" name="write_files"{write_files_checked}>
+            <label class="form-check-label" for="{side_key}-write_files">
+              Write Files
+            </label>
+            <div class="form-text">
+              When checked, Built-In harness may use write_file and mkdir under cwd.
             </div>
           </div>
           <fieldset>
