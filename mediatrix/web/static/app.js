@@ -58,9 +58,35 @@
     state[side].saves.catch((error) => { workspaceError.textContent = error.message; });
   }
 
-  function updateLabel(side, value) {
+  function highlightMostRecent() {
+    const labels = sides
+      .map((side) => document.querySelector(`.last-sent-label[data-side="${side}"]`))
+      .filter(Boolean);
+    let bestMs = -1;
+    for (const el of labels) {
+      el.classList.remove("last-sent-latest", "fw-semibold");
+      el.classList.add("text-secondary");
+      el.dataset.latest = "false";
+      const ms = Date.parse(el.dataset.sentAt || "");
+      if (!Number.isNaN(ms) && ms > bestMs) bestMs = ms;
+    }
+    for (const el of labels) {
+      const ms = Date.parse(el.dataset.sentAt || "");
+      if (!Number.isNaN(ms) && ms === bestMs && bestMs >= 0) {
+        el.classList.add("last-sent-latest", "fw-semibold");
+        el.classList.remove("text-secondary");
+        el.dataset.latest = "true";
+      }
+    }
+  }
+
+  function updateLabel(side, value, sentAt) {
     const el = document.querySelector(`.last-sent-label[data-side="${side}"]`);
-    if (el && value) el.textContent = value;
+    if (!el) return;
+    if (value) el.textContent = value;
+    if (sentAt === null) delete el.dataset.sentAt;
+    else if (typeof sentAt === "string" && sentAt) el.dataset.sentAt = sentAt;
+    highlightMostRecent();
   }
 
   async function refreshRaw(side) {
@@ -117,8 +143,8 @@
             el.value = status.answer_preview;
           }
           if (inFlight) {
-            const {label} = await request(`/api/session/last-sent/${target}`);
-            if (inFlight) updateLabel(target, label);
+            const sent = await request(`/api/session/last-sent/${target}`);
+            if (inFlight) updateLabel(target, sent.label, sent.last_sent_at);
             await refreshRaw(target);
           }
         } catch (_) {
@@ -131,7 +157,7 @@
         const result = await request(button.dataset.sendPath, json("POST", payload));
         inFlight = false;
         applyArtifact(target, result);
-        updateLabel(target, result.last_sent);
+        updateLabel(target, result.last_sent, result.last_sent_at);
       } catch (error) {
         inFlight = false;
         el.value = prior;
@@ -140,7 +166,9 @@
         inFlight = false;
         clearInterval(timer);
         setGenerating(target, false);
-        request(`/api/session/last-sent/${target}`).then(({label}) => updateLabel(target, label)).catch(() => {});
+        request(`/api/session/last-sent/${target}`)
+          .then((sent) => updateLabel(target, sent.label, sent.last_sent_at))
+          .catch(() => {});
         refreshRaw(target).catch(() => {});
       }
     });
@@ -257,4 +285,6 @@
       }));
     }
   }
+
+  highlightMostRecent();
 })();

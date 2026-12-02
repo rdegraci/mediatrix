@@ -168,22 +168,33 @@ def test_model_role_and_capability_validation() -> None:
     with pytest.raises(ValueError, match="LLM provider"):
         normalize_side_settings(_full_settings(provider="acme"))
 
-    cursor = normalize_side_settings(
-        _full_settings(provider="cursor", model="agent", cwd="")
+    migrated = normalize_side_settings(
+        _full_settings(provider="cursor", model="agent", harness="none", cwd="")
     )
-    assert cursor["provider"] == "cursor"
-    assert cursor["model"] == "agent"
-    assert cursor["capability_flags"]["can_use_tools"] is True
+    assert migrated["provider"] == "openai"
+    assert migrated["harness"] == "vendor"
+    assert migrated["model"] == "agent"
+    assert migrated["capability_flags"]["can_use_tools"] is True
 
-    cursor_model = normalize_side_settings(
-        _full_settings(provider="cursor", model="agent:composer-2")
+    migrated_model = normalize_side_settings(
+        _full_settings(
+            provider="cursor",
+            model="agent:composer-2",
+            harness="none",
+        )
     )
-    assert cursor_model["model"] == "agent:composer-2"
+    assert migrated_model["provider"] == "openai"
+    assert migrated_model["harness"] == "vendor"
+    assert migrated_model["model"] == "agent:composer-2"
     assert normalize_side_settings(
-        _full_settings(provider="cursor", model="")
+        _full_settings(provider="cursor", model="", harness="none")
     )["model"] == "agent"
-    with pytest.raises(ValueError, match="Cursor provider requires model"):
-        normalize_side_settings(_full_settings(provider="cursor", model="claude"))
+    # Legacy cursor + Built-In keeps harness; only none → vendor.
+    kept_built_in = normalize_side_settings(
+        _full_settings(provider="cursor", model="agent", harness="built_in")
+    )
+    assert kept_built_in["provider"] == "openai"
+    assert kept_built_in["harness"] == "built_in"
 
 
 def test_capability_flags_provide_reminders_but_grant_none() -> None:
@@ -301,7 +312,7 @@ def test_settings_page_renders_separate_ab_forms(store: SettingsStore) -> None:
     assert ">OpenAI<" in html
     assert ">xAI<" in html
     assert ">Anthropic<" in html
-    assert ">Cursor<" in html
+    assert ">Cursor<" not in html
     assert 'name="response_display"' in html
     assert 'name="cwd"' in html
     assert "Working directory (cwd)" in html

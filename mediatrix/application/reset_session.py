@@ -18,7 +18,7 @@ def reset_session(
     """Wipe prior turns and vendor continuity for one side.
 
     Built-In / HTTP: next Send uses only the standing system prompt (no history).
-    Vendor / Cursor: also clears the stored CLI resume/chat id so the next Send
+    Vendor: also clears the stored CLI resume/chat id so the next Send
     creates a fresh continuity session.
     """
     model_side = ModelSide.from_value(side)

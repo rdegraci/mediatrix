@@ -21,7 +21,7 @@ from mediatrix.paths import data_dir
 
 _DEFAULT_GENERATION_PARAMETERS: dict[str, float | int] = {
     "temperature": 0.7,
-    "max_tokens": 4096,
+    "max_tokens": 16384,
     "top_p": 1.0,
 }
 
@@ -120,31 +120,36 @@ def normalize_side_settings(settings: Mapping[str, Any]) -> dict[str, Any]:
         raise ValueError("model must be a string")
 
     raw_provider = settings.get("provider", LlmProvider.OPENAI.value)
+    raw_harness = settings.get("harness", CodingHarness.NONE.value)
+    # Legacy: Provider=cursor was a Vendor shortcut; migrate to Vendor harness.
+    if isinstance(raw_provider, str) and raw_provider.strip().lower() == "cursor":
+        raw_provider = LlmProvider.OPENAI.value
+        try:
+            legacy_harness = CodingHarness.from_value(raw_harness)
+        except ValueError:
+            legacy_harness = CodingHarness.NONE
+        if legacy_harness is CodingHarness.NONE:
+            raw_harness = CodingHarness.VENDOR.value
+        if not model.strip():
+            model = "agent"
+
     provider = LlmProvider.from_value(raw_provider)
     cwd = normalize_cwd(settings.get("cwd", ""))
-    harness = CodingHarness.from_value(
-        settings.get("harness", CodingHarness.NONE.value)
-    )
+    harness = CodingHarness.from_value(raw_harness)
     write_files = normalize_bool_setting(
         settings.get("write_files", False), field="write_files"
     )
     run_commands = normalize_bool_setting(
         settings.get("run_commands", False), field="run_commands"
     )
-    if provider is LlmProvider.CURSOR:
-        model = normalize_cursor_model(model)
 
     generation_parameters = parse_generation_parameters(
         settings.get("generation_parameters", {})
     )
     raw_flags = dict(settings.get("capability_flags") or {})
-    # cwd gates disk; Built-In / Vendor / Cursor enable tool-capable sides.
+    # cwd gates disk; Built-In / Vendor enable tool-capable sides.
     raw_flags["has_source_code_access"] = bool(cwd)
-    raw_flags["can_use_tools"] = (
-        harness.uses_tools
-        or harness.uses_vendor_cli
-        or provider.uses_vendor_cli
-    )
+    raw_flags["can_use_tools"] = harness.uses_tools or harness.uses_vendor_cli
     flags = CapabilityFlags.from_mapping(raw_flags)
     response_display = parse_response_display(
         settings.get(
@@ -180,21 +185,6 @@ def normalize_cwd(value: object) -> str:
     if not path.is_absolute():
         path = Path.cwd() / path
     return str(path.resolve(strict=False))
-
-
-def normalize_cursor_model(value: str) -> str:
-    """Require Cursor provider model ``agent`` or ``agent:<cursor-model>``."""
-    text = value.strip()
-    if not text:
-        return "agent"
-    from mediatrix.infrastructure.vendor_cli import parse_vendor_model
-
-    spec = parse_vendor_model(text)
-    if spec.binary != "agent":
-        raise ValueError(
-            "Cursor provider requires model 'agent' or 'agent:<cursor-model>'"
-        )
-    return spec.display
 
 
 def normalize_write_files(value: object) -> bool:

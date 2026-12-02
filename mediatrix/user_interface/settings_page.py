@@ -200,10 +200,11 @@ def _render_side_form(side: ModelSide, settings: Mapping[str, Any]) -> str:
                    value="{escape(str(settings.get('model', '')))}"
                    placeholder="e.g. gpt-6-luna or agent:composer-2">
             <div class="form-text">
-              HTTP providers: model id. Cursor provider: <code>agent</code>
-              or <code>agent:&lt;cursor-model&gt;</code>. Vendor harness: CLI
-              name (<code>agent</code>/<code>claude</code>/<code>codex</code>)
-              or <code>binary:model</code>.
+              Harness None: HTTP model id for the selected Provider.
+              Harness Vendor: CLI name (<code>agent</code>,
+              <code>claude</code>, or <code>codex</code>) or
+              <code>binary:model</code> (for example
+              <code>agent:composer-2</code>). Provider is ignored for Vendor.
             </div>
           </div>
           <div>
@@ -263,7 +264,7 @@ def _render_side_form(side: ModelSide, settings: Mapping[str, Any]) -> str:
                 <label class="form-label" for="{side_key}-max_tokens">Max tokens</label>
                 <input class="form-control" type="number" min="1"
                        id="{side_key}-max_tokens" name="max_tokens"
-                       value="{escape(str(params.get('max_tokens', 4096)))}">
+                       value="{escape(str(params.get('max_tokens', 16384)))}">
               </div>
               <div class="col">
                 <label class="form-label" for="{side_key}-top_p">Top P</label>
@@ -289,7 +290,7 @@ def _render_side_form(side: ModelSide, settings: Mapping[str, Any]) -> str:
             <button type="submit" class="btn btn-outline-secondary"
                     formaction="/api/settings/{escape(side_key)}/reset-session"
                     name="action" value="reset_session"
-                    title="Clear conversation history and start a fresh Vendor/Cursor session">
+                    title="Clear conversation history and start a fresh Vendor session">
               Reset
             </button>
             <button type="submit" class="btn btn-outline-warning"
@@ -300,7 +301,7 @@ def _render_side_form(side: ModelSide, settings: Mapping[str, Any]) -> str:
           </div>
           <div class="form-text">
             <strong>Reset</strong> starts a new session: clears this side’s
-            history (Built-In / HTTP) and Vendor/Cursor continuity id.
+            history (Built-In / HTTP) and Vendor continuity id.
             Settings values are unchanged.
           </div>
         </form>

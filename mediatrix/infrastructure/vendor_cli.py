@@ -53,18 +53,9 @@ Runner = Callable[..., subprocess.CompletedProcess[str]]
 
 
 def vendor_harness_enabled(settings: Mapping[str, Any] | None) -> bool:
-    """Return True when Settings select Vendor harness or Cursor provider."""
+    """Return True when Settings select Vendor harness."""
     if not settings:
         return False
-    try:
-        from mediatrix.domain.llm_provider import LlmProvider
-
-        if LlmProvider.from_value(
-            settings.get("provider", "openai")
-        ).uses_vendor_cli:
-            return True
-    except ValueError:
-        pass
     try:
         return CodingHarness.from_value(
             settings.get("harness", "none")

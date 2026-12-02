@@ -34,7 +34,7 @@ def test_parse_vendor_model() -> None:
 def test_vendor_harness_enabled_and_cwd() -> None:
     assert vendor_harness_enabled({"harness": "vendor"}) is True
     assert vendor_harness_enabled({"harness": "built_in"}) is False
-    assert vendor_harness_enabled({"provider": "cursor", "harness": "none"}) is True
+    assert vendor_harness_enabled({"provider": "xai", "harness": "none"}) is False
     assert require_cwd_for_vendor({"cwd": "/tmp/x"}) == "/tmp/x"
     with pytest.raises(RuntimeError, match="non-empty cwd"):
         require_cwd_for_vendor({"cwd": ""})

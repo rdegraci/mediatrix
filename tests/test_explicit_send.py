@@ -458,6 +458,18 @@ def test_last_sent_label_and_record(stores: dict[str, Any]) -> None:
     assert LastSentLabel(ModelSide.A, store=stores["session"]).format() == (
         "Last sent: never"
     )
+    assert label.is_most_recent() is True
+    assert LastSentLabel(ModelSide.A, store=stores["session"]).is_most_recent() is False
+    html_b = label.render()
+    assert "last-sent-latest" in html_b
+    assert 'data-latest="true"' in html_b
+    html_a = LastSentLabel(ModelSide.A, store=stores["session"]).render()
+    assert "last-sent-latest" not in html_a
+    assert 'data-latest="false"' in html_a
+    later = stamp + timedelta(minutes=1)
+    record_last_sent(ModelSide.A, later, store=stores["session"])
+    assert LastSentLabel(ModelSide.A, store=stores["session"]).is_most_recent() is True
+    assert LastSentLabel(ModelSide.B, store=stores["session"]).is_most_recent() is False
 
 
 def test_session_store_persists_across_reopen(tmp_path: Path) -> None:

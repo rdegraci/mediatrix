@@ -108,7 +108,13 @@ Each side has a **Harness** dropdown:
 
 Defaults: LLM A → None; LLM B (Developer) → Built-In. Built-In and Vendor require a non-empty cwd or Send fails.
 
-**Vendor Model field:** put the CLI name (`agent`, `claude`, or `codex`), optionally with the CLI’s own model as `binary:model` (for example `agent:composer-2`). Cursor Agent runs as `agent -p --output-format text --workspace <cwd> --trust --force [--model …] [--resume <id>]`. Mediatrix stores a per-side resume/chat id so later Sends continue the same CLI session. Write Files / Run Commands do not apply to Vendor (the CLI has its own tools).
+**Vendor Model field:** put the CLI name (`agent`, `claude`, or `codex`), optionally with the CLI’s own model as `binary:model` (for example `agent:composer-2`, `claude:sonnet`). Provider is ignored. Mediatrix stores a per-side resume/chat id so later Sends continue the same CLI session. Write Files / Run Commands do not apply to Vendor (the CLI has its own tools).
+
+| Model value | CLI | Notes |
+| --- | --- | --- |
+| `agent` / `agent:<model>` | Cursor Agent (`agent`) | print mode (`agent -p`); CLI login / optional `CURSOR_API_KEY` |
+| `claude` / `claude:<model>` | Claude Code (`claude`) | print mode with session resume |
+| `codex` / `codex:<model>` | OpenAI Codex CLI (`codex`) | `codex exec` with session resume |
 
 Each side also has:
 
@@ -119,20 +125,17 @@ Built-In tools: `echo`, `list_dir`, `read_file` (optional line `offset`/`limit`)
 
 ## Model providers
 
-Each side (LLM A / LLM B) has a **Provider** dropdown in Settings:
+Each side (LLM A / LLM B) has a **Provider** dropdown in Settings. Provider applies when **Harness** is None (HTTP). When Harness is Vendor, Provider is ignored and **Model** names the CLI.
 
 | Provider | Base URL | Wire format | API key env var |
 | --- | --- | --- | --- |
 | OpenAI | `https://api.openai.com/v1` | Responses API (`POST /v1/responses`) | `OPENAI_API_KEY` |
 | xAI | `https://api.x.ai/v1` | Chat Completions | `XAI_API_KEY` |
 | Anthropic | `https://api.anthropic.com/v1` | Chat Completions (OpenAI-compatible) | `ANTHROPIC_API_KEY` |
-| Cursor | local `agent` CLI | print mode (`agent -p`) | CLI login / optional `CURSOR_API_KEY` |
 
-**Cursor:** set **Model** to `agent` or `agent:<cursor-model>` (for example `agent:composer-2`), set **cwd**, then Send. Mediatrix invokes the Cursor Agent CLI (same path as Harness=Vendor with `agent`). No OpenAI-compatible HTTP call.
+**Reset (per side on Settings):** starts a new session without changing settings. Clears that side’s conversation history (so Built-In / HTTP Sends reload from the standing system prompt only) and clears the Vendor resume/chat id (so the next Vendor Send creates a fresh continuity session). Distinct from **Reset … to defaults**, which restores settings fields.
 
-**Reset (per side on Settings):** starts a new session without changing settings. Clears that side’s conversation history (so Built-In / HTTP Sends reload from the standing system prompt only) and clears the Vendor/Cursor resume/chat id (so the next `agent` Send creates a fresh continuity session). Distinct from **Reset … to defaults**, which restores settings fields.
-
-Enter the provider’s model id in **Model** (for example `gpt-6-luna`). Keys live in
+Enter the provider’s model id in **Model** when Harness is None (for example `gpt-6-luna`). Keys live in
 the app-dir `.env` (seeded from `dot_env.example`). `API_KEY` is an optional
 fallback when a provider-specific key is unset.
 

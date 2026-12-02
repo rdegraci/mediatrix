@@ -37,3 +37,7 @@ html, body {
   max-height: 24rem;
   overflow: auto;
 }
+
+.last-sent-latest {
+  color: var(--bs-warning);
+}

@@ -214,8 +214,12 @@ def create_app(
         model_side = _parse_side(side)
         label = LastSentLabel(model_side, store=session_store)
         sent_at = label.sent_at()
-        return {"side": model_side.value, "last_sent_at": sent_at.isoformat() if sent_at else None,
-                "label": label.format(sent_at)}
+        return {
+            "side": model_side.value,
+            "last_sent_at": sent_at.isoformat() if sent_at else None,
+            "label": label.format(sent_at),
+            "most_recent": label.is_most_recent(),
+        }
 
     @app.get("/api/artifacts/{side}")
     def get_artifact(side: str) -> dict[str, Any]:
@@ -386,7 +390,7 @@ def _settings_from_form(form: Any) -> dict[str, Any]:
         "run_commands": run_commands,
         "generation_parameters": {
             "temperature": number("temperature", 0.7),
-            "max_tokens": number("max_tokens", 4096),
+            "max_tokens": number("max_tokens", 16384),
             "top_p": number("top_p", 1.0),
         },
         "capability_flags": {
@@ -419,7 +423,7 @@ def _settings_from_form_lenient(form: Any) -> dict[str, Any]:
         run_commands = _checkbox_checked(form.get("run_commands"))
         params: dict[str, float | int] = {
             "temperature": 0.7,
-            "max_tokens": 4096,
+            "max_tokens": 16384,
             "top_p": 1.0,
         }
         for key, cast in (
