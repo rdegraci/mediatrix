@@ -32,11 +32,25 @@ class SettingsPage:
         """Reset one side to defaults without modifying the other."""
         reset_settings(side)
 
-    def render(self, settings: Mapping[str, Mapping[str, object]] | None = None) -> str:
+    def render(
+        self,
+        settings: Mapping[str, Mapping[str, object]] | None = None,
+        *,
+        saved_side: str | None = None,
+        reset_side: str | None = None,
+        error: str | None = None,
+        error_side: str | None = None,
+    ) -> str:
         """Render separate A/B forms for all persistent settings fields."""
         payload = settings if settings is not None else self.load()
         a_settings = payload.get("a") or load_settings(ModelSide.A)
         b_settings = payload.get("b") or load_settings(ModelSide.B)
+        notices = _render_notices(
+            saved_side=saved_side,
+            reset_side=reset_side,
+            error=error,
+            error_side=error_side,
+        )
         return (
             "<!DOCTYPE html>\n"
             '<html lang="en">\n'
@@ -52,6 +66,7 @@ class SettingsPage:
             "      <h1>Settings</h1>\n"
             '      <a class="btn btn-outline-secondary" href="/">Back to workspace</a>\n'
             "    </div>\n"
+            f"{notices}"
             '    <div class="row g-4">\n'
             f"      {_render_side_form(ModelSide.A, a_settings)}\n"
             f"      {_render_side_form(ModelSide.B, b_settings)}\n"
@@ -61,6 +76,41 @@ class SettingsPage:
             "</body>\n"
             "</html>\n"
         )
+
+
+def _side_title(side_key: str | None) -> str:
+    if side_key == "a":
+        return "LLM A"
+    if side_key == "b":
+        return "LLM B"
+    return "Settings"
+
+
+def _render_notices(
+    *,
+    saved_side: str | None,
+    reset_side: str | None,
+    error: str | None,
+    error_side: str | None,
+) -> str:
+    blocks: list[str] = []
+    if error:
+        label = _side_title(error_side) if error_side in {"a", "b"} else "settings"
+        blocks.append(
+            '    <div class="alert alert-danger" role="alert">'
+            f"Could not save {label}: {escape(error)}</div>\n"
+        )
+    if saved_side in {"a", "b"}:
+        blocks.append(
+            '    <div class="alert alert-success" role="alert">'
+            f"Saved {_side_title(saved_side)}.</div>\n"
+        )
+    if reset_side in {"a", "b"}:
+        blocks.append(
+            '    <div class="alert alert-warning" role="alert">'
+            f"Reset {_side_title(reset_side)} to defaults.</div>\n"
+        )
+    return "".join(blocks)
 
 
 def _provider_options(selected: object) -> str:

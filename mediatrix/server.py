@@ -24,4 +24,11 @@ def create_app(*, data_root: Path | None = None, **kwargs) -> FastAPI:
     return build_workspace_app(data_root=root, **kwargs)
 
 
-__all__ = ["WEB_ROOT", "create_app"]
+def __getattr__(name: str) -> FastAPI:
+    # Lazy `mediatrix.server:app` for uvicorn without opening the user DB on import.
+    if name == "app":
+        return create_app()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+__all__ = ["WEB_ROOT", "app", "create_app"]

@@ -54,9 +54,18 @@ class SettingsStore:
                 connection, "provider", "TEXT NOT NULL DEFAULT 'openai'"
             )
             _ensure_column(connection, "cwd", "TEXT NOT NULL DEFAULT ''")
-            _ensure_column(
+            harness_added = _ensure_column(
                 connection, "harness", "TEXT NOT NULL DEFAULT 'none'"
             )
+            # Pre-harness rows used can_use_tools alone; map checked tools → Built-In.
+            if harness_added:
+                connection.execute(
+                    """
+                    UPDATE side_settings
+                    SET harness = 'built_in'
+                    WHERE can_use_tools = 1 AND harness = 'none'
+                    """
+                )
             connection.commit()
 
     def get(self, side: ModelSide) -> dict[str, Any] | None:
@@ -141,15 +150,17 @@ class SettingsStore:
 
 def _ensure_column(
     connection: sqlite3.Connection, name: str, declaration: str
-) -> None:
+) -> bool:
     columns = {
         str(row[1])
         for row in connection.execute("PRAGMA table_info(side_settings)")
     }
-    if name not in columns:
-        connection.execute(
-            f"ALTER TABLE side_settings ADD COLUMN {name} {declaration}"
-        )
+    if name in columns:
+        return False
+    connection.execute(
+        f"ALTER TABLE side_settings ADD COLUMN {name} {declaration}"
+    )
+    return True
 
 
 def _row_to_mapping(row: sqlite3.Row) -> dict[str, Any]:

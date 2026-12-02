@@ -78,13 +78,29 @@ def create_app(
     def get_workspace() -> HTMLResponse:
         return HTMLResponse(WorkspacePage(artifact_store=artifact_store, session_store=session_store).render())
 
+    def _settings_snapshot() -> dict[str, dict[str, Any]]:
+        return {
+            side.value: dict(load_settings(side, store=settings_store))
+            for side in (ModelSide.A, ModelSide.B)
+        }
+
     @app.get("/settings", response_class=HTMLResponse)
-    def get_settings_page() -> HTMLResponse:
-        return HTMLResponse(SettingsPage().render())
+    def get_settings_page(
+        saved: str | None = None,
+        reset: str | None = None,
+    ) -> HTMLResponse:
+        # Always load through the same store the form POST writes to.
+        return HTMLResponse(
+            SettingsPage().render(
+                _settings_snapshot(),
+                saved_side=saved,
+                reset_side=reset,
+            )
+        )
 
     @app.get("/api/settings")
     def get_settings() -> dict[str, Any]:
-        return {side.value: dict(load_settings(side, store=settings_store)) for side in (ModelSide.A, ModelSide.B)}
+        return _settings_snapshot()
 
     @app.put("/api/settings")
     async def put_settings(request: Request) -> dict[str, Any]:
@@ -109,19 +125,39 @@ def create_app(
         reset_settings(model_side, store=settings_store)
         return {model_side.value: dict(load_settings(model_side, store=settings_store))}
 
-    @app.post("/api/settings/{side}")
-    async def save_settings_form(side: str, request: Request) -> RedirectResponse:
+    @app.post("/api/settings/{side}", response_model=None)
+    async def save_settings_form(side: str, request: Request):
         model_side = _parse_side(side)
+        form = await request.form()
         try:
-            save_settings(model_side, _settings_from_form(await request.form()), store=settings_store)
-        except ValueError as exc:
-            raise HTTPException(400, str(exc)) from exc
-        return RedirectResponse(url="/settings", status_code=303)
+            payload = _settings_from_form(form)
+            save_settings(model_side, payload, store=settings_store)
+        except (TypeError, ValueError) as exc:
+            # Re-render the page with the submitted values so a validation
+            # error does not look like a silent reset to defaults.
+            snapshot = _settings_snapshot()
+            snapshot[model_side.value] = _settings_from_form_lenient(form)
+            return HTMLResponse(
+                SettingsPage().render(
+                    snapshot,
+                    error=str(exc) or "Could not save settings.",
+                    error_side=model_side.value,
+                ),
+                status_code=400,
+            )
+        return RedirectResponse(
+            url=f"/settings?saved={model_side.value}",
+            status_code=303,
+        )
 
     @app.post("/api/settings/{side}/reset")
     def reset_settings_form(side: str) -> RedirectResponse:
-        reset_settings_api(side)
-        return RedirectResponse(url="/settings", status_code=303)
+        model_side = _parse_side(side)
+        reset_settings(model_side, store=settings_store)
+        return RedirectResponse(
+            url=f"/settings?reset={model_side.value}",
+            status_code=303,
+        )
 
     @app.get("/api/generation/{side}")
     def get_generation(side: str) -> dict[str, object]:
@@ -216,8 +252,14 @@ def create_app(
             raise HTTPException(409, str(exc)) from exc
         except Exception as exc:
             snapshot = get_generation_status(target).to_mapping()
+            # Surface actionable config errors (missing API key, empty cwd, …).
+            detail_error = (
+                str(exc).strip()
+                if isinstance(exc, (RuntimeError, ValueError)) and str(exc).strip()
+                else "Model request failed; see the local session log."
+            )
             raise HTTPException(502, detail={
-                "error": "Model request failed; see the local session log.",
+                "error": detail_error,
                 "side": target.value, "generating": snapshot["is_generating"],
                 "phase": snapshot["phase"],
             }) from exc
@@ -289,7 +331,10 @@ def _settings_from_form(form: Any) -> dict[str, Any]:
         raw = form.get(name)
         if raw is None or raw == "":
             return default
-        return int(str(raw)) if name == "max_tokens" else float(str(raw))
+        try:
+            return int(str(raw)) if name == "max_tokens" else float(str(raw))
+        except ValueError as exc:
+            raise ValueError(f"Invalid {name}: {raw!r}") from exc
 
     cwd = str(form.get("cwd", "")).strip()
     harness = str(form.get("harness", "none") or "none")
@@ -301,9 +346,11 @@ def _settings_from_form(form: Any) -> dict[str, Any]:
         "model": str(form.get("model", "")),
         "cwd": cwd,
         "harness": harness,
-        "generation_parameters": {"temperature": number("temperature", 0.7),
-                                  "max_tokens": number("max_tokens", 4096),
-                                  "top_p": number("top_p", 1.0)},
+        "generation_parameters": {
+            "temperature": number("temperature", 0.7),
+            "max_tokens": number("max_tokens", 4096),
+            "top_p": number("top_p", 1.0),
+        },
         "capability_flags": {
             "has_source_code_access": bool(cwd),
             "can_use_tools": harness in {"built_in", "built-in", "builtin"},
@@ -312,6 +359,52 @@ def _settings_from_form(form: Any) -> dict[str, Any]:
     }
 
 
+def _settings_from_form_lenient(form: Any) -> dict[str, Any]:
+    """Best-effort form snapshot for re-display after a validation error."""
+    try:
+        return _settings_from_form(form)
+    except (TypeError, ValueError):
+        cwd = str(form.get("cwd", "") or "").strip()
+        harness = str(form.get("harness", "none") or "none")
+        params: dict[str, float | int] = {
+            "temperature": 0.7,
+            "max_tokens": 4096,
+            "top_p": 1.0,
+        }
+        for key, cast in (
+            ("temperature", float),
+            ("max_tokens", int),
+            ("top_p", float),
+        ):
+            raw = form.get(key)
+            if raw is None or raw == "":
+                continue
+            try:
+                params[key] = cast(str(raw))
+            except ValueError:
+                continue
+        return {
+            "role_label": str(form.get("role_label", "") or ""),
+            "description": str(form.get("description", "") or ""),
+            "system_prompt": str(form.get("system_prompt", "") or ""),
+            "provider": str(form.get("provider", "openai") or "openai"),
+            "model": str(form.get("model", "") or ""),
+            "cwd": cwd,
+            "harness": harness,
+            "generation_parameters": params,
+            "capability_flags": {
+                "has_source_code_access": bool(cwd),
+                "can_use_tools": harness in {"built_in", "built-in", "builtin"},
+            },
+            "response_display": str(
+                form.get("response_display", "final_result_only")
+                or "final_result_only"
+            ),
+        }
+
+
+# Import-safe placeholder. Prefer `mediatrix.server:app` or `mediatrix daemon run`
+# so settings persist under the per-user data directory.
 app = create_app()
 
 __all__ = ["FastApiRoutes", "WEB_ROOT", "app", "configure_model_caller", "configure_stream_caller", "create_app"]

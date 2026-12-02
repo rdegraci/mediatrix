@@ -42,7 +42,7 @@ python -m mediatrix
 Or with uvicorn directly:
 
 ```sh
-python -m uvicorn mediatrix.user_interface.fast_api_routes:app --host 127.0.0.1 --port 8000
+python -m uvicorn mediatrix.server:app --host 127.0.0.1 --port 8000
 ```
 
 Open <http://127.0.0.1:8000/> for the workspace or <http://127.0.0.1:8000/settings> for model settings.

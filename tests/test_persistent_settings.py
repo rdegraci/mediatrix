@@ -259,3 +259,68 @@ def test_settings_page_renders_separate_ab_forms(store: SettingsStore) -> None:
     assert "Reset LLM B to defaults" in html
     assert "Left Role" in html
     assert "Right Role" in html
+
+
+def test_settings_form_post_persists_and_redisplays(tmp_path: Path) -> None:
+    from fastapi.testclient import TestClient
+
+    from mediatrix.server import create_app
+
+    data_root = tmp_path / "data"
+    with TestClient(create_app(data_root=data_root)) as client:
+        saved = client.post(
+            "/api/settings/b",
+            data={
+                "role_label": "Dev Persist",
+                "description": "implements",
+                "system_prompt": "write tests",
+                "provider": "xai",
+                "model": "grok-form",
+                "cwd": str(tmp_path / "proj"),
+                "harness": "built_in",
+                "temperature": "0.25",
+                "max_tokens": "512",
+                "top_p": "0.95",
+                "response_display": "live_stream",
+                "action": "save",
+            },
+            follow_redirects=False,
+        )
+        assert saved.status_code == 303
+        assert saved.headers["location"] == "/settings?saved=b"
+
+        page = client.get("/settings?saved=b")
+        assert page.status_code == 200
+        assert "Saved LLM B" in page.text
+        assert "Dev Persist" in page.text
+        assert "grok-form" in page.text
+        assert 'value="built_in" selected' in page.text
+        assert 'value="xai" selected' in page.text
+
+        api = client.get("/api/settings").json()["b"]
+        assert api["role_label"] == "Dev Persist"
+        assert api["model"] == "grok-form"
+        assert api["provider"] == "xai"
+        assert api["harness"] == "built_in"
+        assert api["response_display"] == "live_stream"
+
+        invalid = client.post(
+            "/api/settings/a",
+            data={
+                "role_label": "",
+                "description": "",
+                "system_prompt": "",
+                "provider": "openai",
+                "model": "x",
+                "cwd": "",
+                "harness": "none",
+                "temperature": "0.7",
+                "max_tokens": "100",
+                "top_p": "1",
+                "response_display": "final_result_only",
+                "action": "save",
+            },
+        )
+        assert invalid.status_code == 400
+        assert "Could not save LLM A" in invalid.text
+        assert "role label must not be empty" in invalid.text
