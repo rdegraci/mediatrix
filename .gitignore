@@ -12,3 +12,4 @@ build/
 notes
 docs/cache/
 *.sqlite3
+.mediatrix/
