@@ -17,6 +17,7 @@ from mediatrix.domain.model_role import (
 )
 from mediatrix.domain.model_side import ModelSide
 from mediatrix.infrastructure.settings_store import SettingsStore
+from mediatrix.paths import data_dir
 
 _DEFAULT_GENERATION_PARAMETERS: dict[str, float | int] = {
     "temperature": 0.7,
@@ -70,7 +71,8 @@ def get_settings_store() -> SettingsStore:
     """Return the configured store, creating a default file-backed store if needed."""
     global _store
     if _store is None:
-        _store = SettingsStore(Path.cwd() / ".mediatrix" / "settings.sqlite3")
+        # Same durable location as `mediatrix daemon run` / server.create_app.
+        _store = SettingsStore(data_dir() / "settings.sqlite3")
     return _store
 
 

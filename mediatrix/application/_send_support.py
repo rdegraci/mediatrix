@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any
 
 from mediatrix.application.compose_payload import compose_payload, compose_user_text
@@ -20,6 +19,7 @@ from mediatrix.infrastructure.history_store import HistoryStore
 from mediatrix.infrastructure.openai_compatible import PreparedChatRequest
 from mediatrix.infrastructure.session_store import SessionStore
 from mediatrix.infrastructure.settings_store import SettingsStore
+from mediatrix.paths import data_dir
 
 SettingsLoader = Callable[[ModelSide], Mapping[str, object]]
 ModelCaller = Callable[[PreparedChatRequest], Awaitable[str]]
@@ -39,7 +39,7 @@ def configure_session_store(store: SessionStore | None) -> None:
 def get_session_store() -> SessionStore:
     global _session_store
     if _session_store is None:
-        _session_store = SessionStore(Path.cwd() / ".mediatrix" / "session.sqlite3")
+        _session_store = SessionStore(data_dir() / "session.sqlite3")
     return _session_store
 
 
@@ -51,7 +51,7 @@ def configure_history_store(store: HistoryStore | None) -> None:
 def get_history_store() -> HistoryStore:
     global _history_store
     if _history_store is None:
-        _history_store = HistoryStore(Path.cwd() / ".mediatrix" / "history.sqlite3")
+        _history_store = HistoryStore(data_dir() / "history.sqlite3")
     return _history_store
 
 
@@ -63,7 +63,7 @@ def configure_artifact_store(store: ArtifactStore | None) -> None:
 def get_artifact_store() -> ArtifactStore:
     global _artifact_store
     if _artifact_store is None:
-        _artifact_store = ArtifactStore(Path.cwd() / ".mediatrix" / "artifacts.sqlite3")
+        _artifact_store = ArtifactStore(data_dir() / "artifacts.sqlite3")
     return _artifact_store
 
 
