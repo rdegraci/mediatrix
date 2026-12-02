@@ -62,7 +62,7 @@ class RawStreamView:
             f'<details class="raw-stream-view mt-2" data-side="{side_key}"'
             f"{open_attr}>\n"
             f"  <summary>Raw stream</summary>\n"
-            f'  <pre class="raw-stream-events small bg-light border p-2 mt-2 mb-0"'
+            f'  <pre class="raw-stream-events small border p-2 mt-2 mb-0"'
             f' data-side="{side_key}">{body}</pre>\n'
             f"</details>"
         )

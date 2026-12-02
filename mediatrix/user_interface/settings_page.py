@@ -38,6 +38,7 @@ class SettingsPage:
         *,
         saved_side: str | None = None,
         reset_side: str | None = None,
+        session_reset_side: str | None = None,
         error: str | None = None,
         error_side: str | None = None,
     ) -> str:
@@ -48,6 +49,7 @@ class SettingsPage:
         notices = _render_notices(
             saved_side=saved_side,
             reset_side=reset_side,
+            session_reset_side=session_reset_side,
             error=error,
             error_side=error_side,
         )
@@ -91,6 +93,7 @@ def _render_notices(
     *,
     saved_side: str | None,
     reset_side: str | None,
+    session_reset_side: str | None = None,
     error: str | None,
     error_side: str | None,
 ) -> str:
@@ -105,6 +108,12 @@ def _render_notices(
         blocks.append(
             '    <div class="alert alert-success" role="alert">'
             f"Saved {_side_title(saved_side)}.</div>\n"
+        )
+    if session_reset_side in {"a", "b"}:
+        blocks.append(
+            '    <div class="alert alert-info" role="alert">'
+            f"Started a new session for {_side_title(session_reset_side)} "
+            "(history and vendor continuity cleared).</div>\n"
         )
     if reset_side in {"a", "b"}:
         blocks.append(
@@ -274,14 +283,25 @@ def _render_side_form(side: ModelSide, settings: Mapping[str, Any]) -> str:
               <option value="live_stream"{live_selected}>Live stream into panel</option>
             </select>
           </div>
-          <div class="d-flex gap-2">
+          <div class="d-flex gap-2 flex-wrap">
             <button type="submit" class="btn btn-primary"
                     name="action" value="save">Save {escape(title)}</button>
+            <button type="submit" class="btn btn-outline-secondary"
+                    formaction="/api/settings/{escape(side_key)}/reset-session"
+                    name="action" value="reset_session"
+                    title="Clear conversation history and start a fresh Vendor/Cursor session">
+              Reset
+            </button>
             <button type="submit" class="btn btn-outline-warning"
                     formaction="/api/settings/{escape(side_key)}/reset"
                     name="action" value="reset">
               Reset {escape(title)} to defaults
             </button>
+          </div>
+          <div class="form-text">
+            <strong>Reset</strong> starts a new session: clears this side’s
+            history (Built-In / HTTP) and Vendor/Cursor continuity id.
+            Settings values are unchanged.
           </div>
         </form>
       </section>

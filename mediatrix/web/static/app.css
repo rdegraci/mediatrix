@@ -28,6 +28,9 @@ html, body {
 .raw-stream-view pre, .raw-stream-events {
   max-height: 12rem;
   overflow: auto;
+  background-color: var(--bs-tertiary-bg);
+  color: var(--bs-body-color);
+  border-color: var(--bs-border-color);
 }
 
 .history-log {

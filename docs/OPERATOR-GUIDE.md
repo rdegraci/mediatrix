@@ -130,6 +130,8 @@ Each side (LLM A / LLM B) has a **Provider** dropdown in Settings:
 
 **Cursor:** set **Model** to `agent` or `agent:<cursor-model>` (for example `agent:composer-2`), set **cwd**, then Send. Mediatrix invokes the Cursor Agent CLI (same path as Harness=Vendor with `agent`). No OpenAI-compatible HTTP call.
 
+**Reset (per side on Settings):** starts a new session without changing settings. Clears that side’s conversation history (so Built-In / HTTP Sends reload from the standing system prompt only) and clears the Vendor/Cursor resume/chat id (so the next `agent` Send creates a fresh continuity session). Distinct from **Reset … to defaults**, which restores settings fields.
+
 Enter the provider’s model id in **Model** (for example `gpt-6-luna`). Keys live in
 the app-dir `.env` (seeded from `dot_env.example`). `API_KEY` is an optional
 fallback when a provider-specific key is unset.

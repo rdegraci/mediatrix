@@ -89,12 +89,16 @@
     }
   }
 
-  async function send(button, target) {
-    // Capture the opposite editor and one-off framing at the explicit click.
-    const source = target === "a" ? "b" : "a";
+  async function send(button, target, options = {}) {
+    // Buttons: opposite panel + Instruction. Enter in a panel: that panel,
+    // empty Instruction (self-send).
+    const source = options.sourceSide || (target === "a" ? "b" : "a");
+    const instruction = Object.prototype.hasOwnProperty.call(options, "instruction")
+      ? options.instruction
+      : document.getElementById("mediation-message").value;
     const payload = {
       source_text: panel(source).value,
-      instruction: document.getElementById("mediation-message").value,
+      instruction,
       compose_mode: document.querySelector('input[name="compose_mode"]:checked')?.value || "append",
     };
     workspaceError.textContent = "";
@@ -176,6 +180,14 @@
     editor.addEventListener("input", () => {
       editor.dataset.revision = String(Number(editor.dataset.revision) + 1);
       queueSave(side);
+    });
+    editor.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+      event.preventDefault();
+      const button = document.getElementById(`send-to-${side}`);
+      send(button, side, {sourceSide: side, instruction: ""}).catch((error) => {
+        workspaceError.textContent = error.message;
+      });
     });
     const button = document.getElementById(`send-to-${side}`);
     button.addEventListener("click", () => send(button, side).catch((error) => {

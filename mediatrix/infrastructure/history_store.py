@@ -72,5 +72,15 @@ class HistoryStore:
                                          (ModelSide.from_value(side).value,)).fetchone()
         return int(row["n"]) if row is not None else 0
 
+    def clear_side(self, side: ModelSide | str) -> int:
+        """Delete all conversation turns for one side; return rows removed."""
+        model_side = ModelSide.from_value(side)
+        with closing(self._connect()) as connection, connection:
+            cursor = connection.execute(
+                "DELETE FROM conversation_turns WHERE side = ?",
+                (model_side.value,),
+            )
+            return int(cursor.rowcount or 0)
+
     def close(self) -> None:
         return None

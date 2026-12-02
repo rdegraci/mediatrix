@@ -117,7 +117,10 @@ def test_pages_and_vendored_assets(app_client: tuple[TestClient, Path]) -> None:
     assert len(js.content) > 1000
     app_js = client.get("/static/app.js")
     assert app_js.status_code == 200
-    assert b"send-to-a" in app_js.content or b"data-send-path" in app_js.content
+    assert b"send-to-${side}" in app_js.content
+    assert b"sendPath" in app_js.content
+    assert b"sourceSide: side" in app_js.content
+    assert b'instruction: ""' in app_js.content
     version = (WEB_ROOT / "vendor" / "bootstrap" / "VERSION").read_text(
         encoding="utf-8"
     )

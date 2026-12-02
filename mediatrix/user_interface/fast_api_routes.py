@@ -18,6 +18,7 @@ from mediatrix.application._workspace_support import (
 )
 from mediatrix.application.load_history import load_history
 from mediatrix.application.load_settings import load_settings
+from mediatrix.application.reset_session import reset_session
 from mediatrix.application.reset_settings import reset_settings
 from mediatrix.application.restore_artifact_from_history import restore_artifact_from_history
 from mediatrix.application.save_settings import save_settings
@@ -89,6 +90,7 @@ def create_app(
     def get_settings_page(
         saved: str | None = None,
         reset: str | None = None,
+        session_reset: str | None = None,
     ) -> HTMLResponse:
         # Always load through the same store the form POST writes to.
         return HTMLResponse(
@@ -96,6 +98,7 @@ def create_app(
                 _settings_snapshot(),
                 saved_side=saved,
                 reset_side=reset,
+                session_reset_side=session_reset,
             )
         )
 
@@ -159,6 +162,34 @@ def create_app(
             url=f"/settings?reset={model_side.value}",
             status_code=303,
         )
+
+    @app.post("/api/settings/{side}/reset-session")
+    def reset_session_form(side: str) -> RedirectResponse:
+        model_side = _parse_side(side)
+        try:
+            reset_session(
+                model_side,
+                history_store=history_store,
+                session_store=session_store,
+            )
+        except RuntimeError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return RedirectResponse(
+            url=f"/settings?session_reset={model_side.value}",
+            status_code=303,
+        )
+
+    @app.post("/api/session/reset/{side}")
+    def reset_session_api(side: str) -> dict[str, object]:
+        model_side = _parse_side(side)
+        try:
+            return reset_session(
+                model_side,
+                history_store=history_store,
+                session_store=session_store,
+            )
+        except RuntimeError as exc:
+            raise HTTPException(409, str(exc)) from exc
 
     @app.get("/api/generation/{side}")
     def get_generation(side: str) -> dict[str, object]:

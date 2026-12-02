@@ -93,6 +93,19 @@ class GenerationStatus:
                 self.error = None
                 self.phase = GenerationPhase.IDLE
 
+    def reset_session_state(self) -> None:
+        """Clear reply/raw stream state for a new conversation session."""
+        with _lock:
+            if self.is_generating:
+                raise RuntimeError(
+                    f"Cannot reset session while {self.side.value} is generating"
+                )
+            self.final_reply = None
+            self.answer_preview = ""
+            self.error = None
+            self.raw_events = ()
+            self.phase = GenerationPhase.IDLE
+
     def set_raw_stream_visible(self, visible: bool) -> None:
         with _lock:
             self.raw_stream_visible = bool(visible)
