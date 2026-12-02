@@ -54,14 +54,57 @@ class _RecordingHandler(BaseHTTPRequestHandler):
             return
 
         if self.mode == "complete":
+            if self.path.endswith("/responses"):
+                payload = json.dumps(
+                    {
+                        "id": "resp_test",
+                        "status": "completed",
+                        "output_text": "final answer",
+                        "output": [
+                            {
+                                "type": "message",
+                                "role": "assistant",
+                                "content": [
+                                    {"type": "output_text", "text": "final answer"}
+                                ],
+                            }
+                        ],
+                    }
+                ).encode("utf-8")
+            else:
+                payload = json.dumps(
+                    {
+                        "choices": [
+                            {
+                                "message": {
+                                    "role": "assistant",
+                                    "content": "final answer",
+                                },
+                                "finish_reason": "stop",
+                            }
+                        ]
+                    }
+                ).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+
+        if self.mode == "complete_tools":
             payload = json.dumps(
                 {
-                    "choices": [
+                    "id": "resp_tools",
+                    "status": "completed",
+                    "output": [
                         {
-                            "message": {"role": "assistant", "content": "final answer"},
-                            "finish_reason": "stop",
+                            "type": "function_call",
+                            "call_id": "call_1",
+                            "name": "echo",
+                            "arguments": '{"text":"hi"}',
                         }
-                    ]
+                    ],
                 }
             ).encode("utf-8")
             self.send_response(200)
@@ -75,11 +118,18 @@ class _RecordingHandler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.end_headers()
-            chunks = self.stream_chunks or [
-                'data: {"choices":[{"delta":{"content":"Hel"}}]}\n\n',
-                'data: {"choices":[{"delta":{"content":"lo"},"finish_reason":null}]}\n\n',
-                "data: [DONE]\n\n",
-            ]
+            if self.path.endswith("/responses"):
+                chunks = self.stream_chunks or [
+                    'data: {"type":"response.output_text.delta","delta":"Hel"}\n\n',
+                    'data: {"type":"response.output_text.delta","delta":"lo"}\n\n',
+                    'data: {"type":"response.completed"}\n\n',
+                ]
+            else:
+                chunks = self.stream_chunks or [
+                    'data: {"choices":[{"delta":{"content":"Hel"}}]}\n\n',
+                    'data: {"choices":[{"delta":{"content":"lo"},"finish_reason":null}]}\n\n',
+                    "data: [DONE]\n\n",
+                ]
             for index, chunk in enumerate(chunks):
                 if self.drop_stream_early and index == len(chunks) - 1:
                     break
@@ -248,43 +298,119 @@ def test_prepared_chat_request_round_trip():
     assert len(payload["messages"]) == 2
 
 
-def test_openai_host_adapts_token_limit_and_tool_reasoning(http_fixture):
-    from mediatrix.infrastructure.openai_compatible import OpenAICompatibleTransport
+def test_openai_responses_request_shape_and_parse(http_fixture):
+    from mediatrix.infrastructure.openai_compatible import (
+        OpenAICompatibleTransport,
+        PreparedChatRequest,
+        parse_responses_payload,
+        prepared_to_responses_payload,
+        responses_url,
+    )
 
     base_url, handler = http_fixture
+    assert responses_url("https://api.openai.com/v1").endswith("/responses")
+
+    prepared = PreparedChatRequest.from_mapping(
+        _prepared(
+            tools=[
+                {
+                    "type": "function",
+                    "function": {
+                        "name": "echo",
+                        "description": "Echo text",
+                        "parameters": {
+                            "type": "object",
+                            "properties": {"text": {"type": "string"}},
+                            "required": ["text"],
+                        },
+                    },
+                }
+            ],
+            tool_choice="auto",
+        )
+    )
+    body = prepared_to_responses_payload(prepared, stream=False)
+    assert body["model"] == "gpt-test"
+    assert body["instructions"] == "Stay brief."
+    assert body["input"] == [{"role": "user", "content": "Say hello."}]
+    assert body["max_output_tokens"] == 64
+    assert "max_tokens" not in body
+    assert body["tools"][0]["name"] == "echo"
+    assert "function" not in body["tools"][0]
+    assert body["tool_choice"] == "auto"
+
     transport = OpenAICompatibleTransport(
         base_url=base_url,
         api_key=SECRET,
         timeout=5.0,
+        use_responses=True,
     )
-    transport._base_url = "https://api.openai.com/v1"
-    adapted = transport._adapt_payload(
-        {
-            "model": "gpt-6-luna",
-            "messages": [],
-            "max_tokens": 64,
-            "tools": [{"type": "function"}],
-            "stream": False,
-        }
-    )
-    assert "max_tokens" not in adapted
-    assert adapted["max_completion_tokens"] == 64
-    assert adapted["reasoning_effort"] == "none"
+    result = transport.complete(prepared)
+    assert result.content == "final answer"
+    assert handler.seen[0]["path"] == "/v1/responses"
+    sent = json.loads(handler.seen[0]["body"])
+    assert sent["input"][0]["content"] == "Say hello."
+    assert sent["max_output_tokens"] == 64
 
-    other = OpenAICompatibleTransport(base_url=base_url, timeout=5.0)
-    kept = other._adapt_payload(
+    parsed = parse_responses_payload(
         {
-            "model": "grok",
-            "messages": [],
-            "max_tokens": 64,
-            "tools": [{"type": "function"}],
-            "stream": False,
+            "output": [
+                {
+                    "type": "function_call",
+                    "call_id": "call_9",
+                    "name": "list_dir",
+                    "arguments": '{"path":"."}',
+                }
+            ]
         }
     )
-    assert kept["max_tokens"] == 64
-    assert "max_completion_tokens" not in kept
-    assert "reasoning_effort" not in kept
-    assert handler is not None
+    assert parsed.tool_calls[0]["id"] == "call_9"
+    assert parsed.tool_calls[0]["function"]["name"] == "list_dir"
+
+
+def test_openai_responses_tool_round_trip(http_fixture):
+    from mediatrix.infrastructure.openai_compatible import OpenAICompatibleTransport
+
+    base_url, handler = http_fixture
+    handler.mode = "complete_tools"
+    transport = OpenAICompatibleTransport(
+        base_url=base_url,
+        api_key=SECRET,
+        timeout=5.0,
+        use_responses=True,
+    )
+    result = transport.complete(_prepared())
+    assert result.tool_calls[0]["function"]["name"] == "echo"
+    assert result.finish_reason == "tool_calls"
+
+
+def test_openai_responses_stream_deltas(http_fixture):
+    from mediatrix.infrastructure.openai_compatible import OpenAICompatibleTransport
+
+    base_url, handler = http_fixture
+    handler.mode = "stream"
+    transport = OpenAICompatibleTransport(
+        base_url=base_url,
+        api_key=SECRET,
+        timeout=5.0,
+        use_responses=True,
+    )
+    chunks = list(transport.stream(_prepared(stream=True)))
+    text = "".join(chunk.content_delta for chunk in chunks if not chunk.done)
+    assert text == "Hello"
+    assert chunks[-1].done is True
+    assert handler.seen[0]["path"] == "/v1/responses"
+    assert json.loads(handler.seen[0]["body"])["stream"] is True
+
+
+def test_non_openai_host_keeps_chat_completions(http_fixture):
+    base_url, handler = http_fixture
+    client = LlmClient(base_url=base_url, api_key=SECRET, timeout=5.0)
+    client.complete(_prepared())
+    assert handler.seen[0]["path"] == "/v1/chat/completions"
+    payload = json.loads(handler.seen[0]["body"])
+    assert payload["messages"][1]["content"] == "Say hello."
+    assert payload["max_tokens"] == 64
 
 
 def test_clients_require_usable_base_url():

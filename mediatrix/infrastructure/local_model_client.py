@@ -36,6 +36,7 @@ class LocalModelClient:
             base_url=base_url,
             api_key=api_key,
             timeout=timeout,
+            use_responses=False,
         )
 
     @property

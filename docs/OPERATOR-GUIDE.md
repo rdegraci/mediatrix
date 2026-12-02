@@ -113,11 +113,11 @@ Built-In tools: `echo`, `list_dir`, `read_file`, `search` (rg then grep), `write
 
 Each side (LLM A / LLM B) has a **Provider** dropdown in Settings:
 
-| Provider | Chat Completions base URL | API key env var |
-| --- | --- | --- |
-| OpenAI | `https://api.openai.com/v1` | `OPENAI_API_KEY` |
-| xAI | `https://api.x.ai/v1` | `XAI_API_KEY` |
-| Anthropic | `https://api.anthropic.com/v1` | `ANTHROPIC_API_KEY` |
+| Provider | Base URL | Wire format | API key env var |
+| --- | --- | --- | --- |
+| OpenAI | `https://api.openai.com/v1` | Responses API (`POST /v1/responses`) | `OPENAI_API_KEY` |
+| xAI | `https://api.x.ai/v1` | Chat Completions | `XAI_API_KEY` |
+| Anthropic | `https://api.anthropic.com/v1` | Chat Completions (OpenAI-compatible) | `ANTHROPIC_API_KEY` |
 
 Enter the provider’s model id in **Model** (for example `gpt-6-luna`). Keys live in
 the app-dir `.env` (seeded from `dot_env.example`). `API_KEY` is an optional

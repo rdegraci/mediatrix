@@ -34,11 +34,13 @@ class LlmClient:
         base_url: str = DEFAULT_CLOUD_BASE_URL,
         api_key: str | None = None,
         timeout: float = 60.0,
+        use_responses: bool | None = None,
     ) -> None:
         self._transport = OpenAICompatibleTransport(
             base_url=base_url,
             api_key=api_key,
             timeout=timeout,
+            use_responses=use_responses,
         )
 
     @property
