@@ -38,9 +38,14 @@ class MediationBar:
         return f"""
 <section class="mediation-bar border rounded p-3" data-row="mediation-controls">
   <label class="form-label" for="mediation-message">Instruction</label>
-  <textarea class="form-control mb-3" id="mediation-message" rows="3"
+  <textarea class="form-control" id="mediation-message" rows="3"
             placeholder="One-off framing for the next Send">
 {escape(self.instruction)}</textarea>
+  <div class="form-text mb-3">
+    Used only when you click <strong>Send to A</strong> or <strong>Send to B</strong>.
+    Combined with the opposite panel via Prepend/Append. Leave empty to send the
+    opposite panel alone. Enter in an LLM panel ignores this box (self-send).
+  </div>
   <div class="d-flex flex-wrap align-items-center gap-3">
     {self.toggle.render()}
     <div class="ms-auto d-flex gap-2">

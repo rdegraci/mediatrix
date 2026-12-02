@@ -76,6 +76,10 @@ class ArtifactPanelB:
   <textarea class="form-control artifact-text" id="artifact-b" data-side="b"
             data-revision="{self.revision}" data-saved-revision="{self.revision}" rows="12">
 {escape(text)}</textarea>
+  <div class="form-text">
+    <kbd>Enter</kbd> sends this panel to LLM B with no Instruction.
+    <kbd>Shift</kbd>+<kbd>Enter</kbd> inserts a new line.
+  </div>
   {last_sent}
   {history}
 </section>

@@ -152,6 +152,15 @@ def test_editing_alone_does_not_send(stores: dict[str, Any]) -> None:
     assert stores["session"].get_last_sent(ModelSide.B) is None
 
 
+def test_panels_include_enter_shift_enter_hints() -> None:
+    html_a = ArtifactPanelA(text="left").render()
+    html_b = ArtifactPanelB(text="right").render()
+    for html, side in ((html_a, "LLM A"), (html_b, "LLM B")):
+        assert f"sends this panel to {side}" in html
+        assert "Shift" in html and "Enter" in html
+        assert "inserts a new line" in html
+
+
 def test_panels_expose_current_text_for_opposite_send() -> None:
     panel_a = ArtifactPanelA(text="left seed")
     panel_b = ArtifactPanelB(text="right seed")

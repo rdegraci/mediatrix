@@ -182,7 +182,18 @@
       queueSave(side);
     });
     editor.addEventListener("keydown", (event) => {
-      if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+      if (event.key !== "Enter" || event.isComposing) return;
+      if (event.shiftKey) {
+        // Insert a newline without sending.
+        event.preventDefault();
+        const start = editor.selectionStart;
+        const end = editor.selectionEnd;
+        const value = editor.value;
+        editor.value = `${value.slice(0, start)}\n${value.slice(end)}`;
+        editor.selectionStart = editor.selectionEnd = start + 1;
+        editor.dispatchEvent(new Event("input", {bubbles: true}));
+        return;
+      }
       event.preventDefault();
       const button = document.getElementById(`send-to-${side}`);
       send(button, side, {sourceSide: side, instruction: ""}).catch((error) => {
