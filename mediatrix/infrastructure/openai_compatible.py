@@ -265,6 +265,9 @@ def prepared_to_responses_payload(
     parameters.pop("max_completion_tokens", None)
     # Chat Completions-only workaround; not used on Responses.
     parameters.pop("reasoning_effort", None)
+    # Reasoning models on Responses (e.g. gpt-6-luna) reject sampling knobs.
+    parameters.pop("temperature", None)
+    parameters.pop("top_p", None)
 
     for key, value in parameters.items():
         if key in {"model", "messages", "input", "instructions", "stream"}:

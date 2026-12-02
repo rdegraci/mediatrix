@@ -335,6 +335,8 @@ def test_openai_responses_request_shape_and_parse(http_fixture):
     assert body["input"] == [{"role": "user", "content": "Say hello."}]
     assert body["max_output_tokens"] == 64
     assert "max_tokens" not in body
+    assert "temperature" not in body
+    assert "top_p" not in body
     assert body["tools"][0]["name"] == "echo"
     assert "function" not in body["tools"][0]
     assert body["tool_choice"] == "auto"
