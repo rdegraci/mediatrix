@@ -11,3 +11,4 @@ build/
 *.egg
 notes
 docs/cache/
+*.sqlite3
