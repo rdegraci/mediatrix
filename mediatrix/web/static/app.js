@@ -8,6 +8,9 @@
   if (!workspaceError) return;
 
   const panel = (side) => document.getElementById(`artifact-${side}`);
+  const messageBox = (side) => document.getElementById(`message-${side}`);
+  const directSendButton = (side) => document.getElementById(`direct-send-${side}`);
+  const crossSendButton = (side) => document.getElementById(`send-to-${side}`);
   const json = (method, body) => ({
     method, headers: {"Content-Type": "application/json"}, body: JSON.stringify(body),
   });
@@ -104,26 +107,41 @@
     queueSave(side);
     current.busy = true;
     panel(side).readOnly = true;
-    document.getElementById(`send-to-${side}`).disabled = true;
+    const message = messageBox(side);
+    if (message) message.readOnly = true;
+    const cross = crossSendButton(side);
+    const direct = directSendButton(side);
+    if (cross) cross.disabled = true;
+    if (direct) direct.disabled = true;
     try {
       await current.saves;
       await action();
     } finally {
       current.busy = false;
       panel(side).readOnly = false;
-      document.getElementById(`send-to-${side}`).disabled = false;
+      if (message) message.readOnly = false;
+      if (cross) cross.disabled = false;
+      if (direct) direct.disabled = false;
     }
   }
 
   async function send(button, target, options = {}) {
-    // Buttons: opposite panel + Instruction. Enter in a panel: that panel,
-    // empty Instruction (self-send).
+    // Cross-send buttons: opposite panel + Instruction.
+    // Direct message box: typed message only (self-send).
+    const direct = Boolean(options.direct);
     const source = options.sourceSide || (target === "a" ? "b" : "a");
     const instruction = Object.prototype.hasOwnProperty.call(options, "instruction")
       ? options.instruction
       : document.getElementById("mediation-message").value;
+    const sourceText = Object.prototype.hasOwnProperty.call(options, "sourceText")
+      ? options.sourceText
+      : panel(source).value;
+    if (direct && !String(sourceText || "").trim()) {
+      workspaceError.textContent = "Message is empty.";
+      return;
+    }
     const payload = {
-      source_text: panel(source).value,
+      source_text: sourceText,
       instruction,
       compose_mode: document.querySelector('input[name="compose_mode"]:checked')?.value || "append",
     };
@@ -158,6 +176,10 @@
         inFlight = false;
         applyArtifact(target, result);
         updateLabel(target, result.last_sent, result.last_sent_at);
+        if (direct) {
+          const box = messageBox(target);
+          if (box) box.value = "";
+        }
       } catch (error) {
         inFlight = false;
         el.value = prior;
@@ -171,6 +193,18 @@
           .catch(() => {});
         refreshRaw(target).catch(() => {});
       }
+    });
+  }
+
+  function sendDirect(side) {
+    const button = directSendButton(side);
+    const box = messageBox(side);
+    if (!button || !box) return Promise.resolve();
+    return send(button, side, {
+      direct: true,
+      sourceSide: side,
+      sourceText: box.value,
+      instruction: "",
     });
   }
 
@@ -209,29 +243,31 @@
       editor.dataset.revision = String(Number(editor.dataset.revision) + 1);
       queueSave(side);
     });
-    editor.addEventListener("keydown", (event) => {
-      if (event.key !== "Enter" || event.isComposing) return;
-      if (event.shiftKey) {
-        // Insert a newline without sending.
-        event.preventDefault();
-        const start = editor.selectionStart;
-        const end = editor.selectionEnd;
-        const value = editor.value;
-        editor.value = `${value.slice(0, start)}\n${value.slice(end)}`;
-        editor.selectionStart = editor.selectionEnd = start + 1;
-        editor.dispatchEvent(new Event("input", {bubbles: true}));
-        return;
-      }
-      event.preventDefault();
-      const button = document.getElementById(`send-to-${side}`);
-      send(button, side, {sourceSide: side, instruction: ""}).catch((error) => {
-        workspaceError.textContent = error.message;
-      });
-    });
-    const button = document.getElementById(`send-to-${side}`);
+    const button = crossSendButton(side);
     button.addEventListener("click", () => send(button, side).catch((error) => {
       workspaceError.textContent = error.message;
     }));
+
+    const compose = messageBox(side);
+    const direct = directSendButton(side);
+    if (compose && direct) {
+      direct.addEventListener("click", () => {
+        sendDirect(side).catch((error) => {
+          workspaceError.textContent = error.message;
+        });
+      });
+      compose.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" || event.isComposing) return;
+        if (event.shiftKey) {
+          // Browser inserts the newline; do not send.
+          return;
+        }
+        event.preventDefault();
+        sendDirect(side).catch((error) => {
+          workspaceError.textContent = error.message;
+        });
+      });
+    }
 
     const modal = document.getElementById(`history-modal-${side}`);
     const log = modal.querySelector("[data-history-log]");

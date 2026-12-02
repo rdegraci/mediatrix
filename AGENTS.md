@@ -7,7 +7,7 @@
 | Infrastructure | `mediatrix/infrastructure/` | `LlmClient`, `LocalModelClient`, `StreamBuffer`, `SessionStore`, `HistoryStore`, `ArtifactStore`, `SettingsStore` |
 | Domain | `mediatrix/domain/` | `WorkingArtifact`, `ModelSide`, `ModelRole`, `CapabilityFlags`, `MediationMessage`, `ComposeMode`, `SendDirection`, `ConversationTurn`, `GenerationStatus`, `HistorySelection` |
 | Application | `mediatrix/application/` | `compose_payload`, `send_to_a`, `send_to_b`, `buffer_final_result`, `toggle_raw_stream_view`, `load_history`, `restore_artifact_from_history`, `save_working_artifact`, `record_last_sent`, `load_settings`, `save_settings`, `reset_settings`, `apply_capability_reminders` |
-| User Interface | `mediatrix/user_interface/` | `WorkspacePage`, `ArtifactPanelA`, `ArtifactPanelB`, `LastSentLabel`, `GeneratingIndicator`, `RawStreamView`, `MediationBar`, `PrependAppendToggle`, `SendToAButton`, `SendToBButton`, `HistoryModal`, `SettingsPage`, `FastApiRoutes` |
+| User Interface | `mediatrix/user_interface/` | `WorkspacePage`, `ArtifactPanelA`, `ArtifactPanelB`, `DirectMessageBox`, `LastSentLabel`, `GeneratingIndicator`, `RawStreamView`, `MediationBar`, `PrependAppendToggle`, `SendToAButton`, `SendToBButton`, `HistoryModal`, `SettingsPage`, `FastApiRoutes` |
 
 ## Stub paths and ownership
 
@@ -96,7 +96,7 @@ For each of LLM A and LLM B:
 - Domain: `WorkingArtifact`, `ModelSide`, `ModelRole`, `CapabilityFlags`, `MediationMessage`, `ComposeMode`, `SendDirection`, `ConversationTurn`, `GenerationStatus`, `HistorySelection`
 - Application: `compose_payload`, `send_to_a`, `send_to_b`, `buffer_final_result`, `toggle_raw_stream_view`, `load_history`, `restore_artifact_from_history`, `save_working_artifact`, `record_last_sent`,
 `load_settings`, `save_settings`, `reset_settings`, `apply_capability_reminders`
-- User Interface: `WorkspacePage`, `ArtifactPanelA`, `ArtifactPanelB`, `LastSentLabel`, `GeneratingIndicator`, `RawStreamView`, `MediationBar`, `PrependAppendToggle`, `SendToAButton`, `SendToBButton`,
+- User Interface: `WorkspacePage`, `ArtifactPanelA`, `ArtifactPanelB`, `DirectMessageBox`, `LastSentLabel`, `GeneratingIndicator`, `RawStreamView`, `MediationBar`, `PrependAppendToggle`, `SendToAButton`, `SendToBButton`,
 `HistoryModal`, `SettingsPage`
 ## Constraints
 - Application stubs are modules of functions (no one-method use-case classes)

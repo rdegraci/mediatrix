@@ -8,6 +8,7 @@ from mediatrix.domain.generation_status import GenerationStatus, get_generation_
 from mediatrix.domain.model_side import ModelSide
 from mediatrix.domain.working_artifact import WorkingArtifact
 from mediatrix.infrastructure.session_store import SessionStore
+from mediatrix.user_interface.direct_message_box import DirectMessageBox
 from mediatrix.user_interface.generating_indicator import GeneratingIndicator
 from mediatrix.user_interface.history_modal import HistoryModal
 from mediatrix.user_interface.last_sent_label import LastSentLabel
@@ -61,6 +62,7 @@ class ArtifactPanelB:
             text = self.current_text
         indicator = GeneratingIndicator(self.side, status=status).render()
         last_sent = LastSentLabel(self.side, store=session_store).render()
+        message = DirectMessageBox(self.side).render()
         history = HistoryModal(self.side).render()
         return f"""
 <section class="artifact-panel" data-side="b">
@@ -76,11 +78,8 @@ class ArtifactPanelB:
   <textarea class="form-control artifact-text" id="artifact-b" data-side="b"
             data-revision="{self.revision}" data-saved-revision="{self.revision}" rows="12">
 {escape(text)}</textarea>
-  <div class="form-text">
-    <kbd>Enter</kbd> sends this panel to LLM B with no Instruction.
-    <kbd>Shift</kbd>+<kbd>Enter</kbd> inserts a new line.
-  </div>
   {last_sent}
+  {message}
   {history}
 </section>
 """

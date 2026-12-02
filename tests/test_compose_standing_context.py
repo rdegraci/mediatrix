@@ -334,14 +334,12 @@ def test_mediation_bar_controls_do_not_submit() -> None:
     assert bar.compose_mode is ComposeMode.PREPEND
     html = bar.render()
     assert 'id="mediation-message"' in html
-    assert "Used only when you click" in html
-    assert "opposite panel" in html
-    assert "self-send" in html
     assert "frame the transfer" in html
     assert 'data-compose-toggle="true"' in html
     assert 'id="send-to-a"' in html
     assert 'id="send-to-b"' in html
     assert 'data-row="mediation-controls"' in html
+    assert "self-send" not in html
 
 
 def test_workspace_includes_mediation_bar() -> None:
@@ -352,6 +350,10 @@ def test_workspace_includes_mediation_bar() -> None:
     assert "Append" in html
     assert "Send to A" in html
     assert "Send to B" in html
+    assert 'id="message-a"' in html
+    assert 'id="message-b"' in html
+    assert 'id="direct-send-a"' in html
+    assert 'id="direct-send-b"' in html
 
 
 def test_compose_mode_rejects_invalid_values() -> None:

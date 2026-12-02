@@ -16,8 +16,13 @@ html, body {
   font-size: 0.9rem;
 }
 
-.artifact-text, .mediation-bar textarea {
+.artifact-text, .mediation-bar textarea, .direct-message-text {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.direct-message-text {
+  min-height: 4.5rem;
+  font-size: 0.9rem;
 }
 
 .raw-stream-view pre, .raw-stream-events, .history-log pre {
