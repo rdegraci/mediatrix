@@ -22,6 +22,8 @@ PROVIDER_API_KEY_ENV: dict[LlmProvider, tuple[str, ...]] = {
     LlmProvider.OPENAI: ("OPENAI_API_KEY", "API_KEY"),
     LlmProvider.XAI: ("XAI_API_KEY", "API_KEY"),
     LlmProvider.ANTHROPIC: ("ANTHROPIC_API_KEY", "API_KEY"),
+    # Cursor Agent uses local CLI auth (agent login / CURSOR_API_KEY), not HTTP.
+    LlmProvider.CURSOR: ("CURSOR_API_KEY", "API_KEY"),
 }
 
 
@@ -48,7 +50,10 @@ def api_key_for_provider(provider: LlmProvider | str) -> str | None:
 
 
 def base_url_for_provider(provider: LlmProvider | str) -> str:
-    return PROVIDER_BASE_URLS[LlmProvider.from_value(provider)]
+    resolved = LlmProvider.from_value(provider)
+    if resolved.uses_vendor_cli:
+        raise ValueError(f"{resolved.label} provider has no HTTP base URL")
+    return PROVIDER_BASE_URLS[resolved]
 
 
 def llm_client_for_provider(
@@ -59,6 +64,11 @@ def llm_client_for_provider(
     """Build an ``LlmClient`` aimed at the selected provider."""
     load_app_env()
     resolved = LlmProvider.from_value(provider)
+    if resolved.uses_vendor_cli:
+        raise RuntimeError(
+            "Cursor provider uses the local agent CLI, not HTTP Chat Completions. "
+            "Set Harness to None or Vendor and Send through the Cursor Agent path."
+        )
     api_key = api_key_for_provider(resolved)
     if not api_key:
         names = " or ".join(PROVIDER_API_KEY_ENV[resolved])
@@ -99,6 +109,11 @@ def provider_stream_caller(provider: LlmProvider | str):
     """Return an async stream caller bound to one provider."""
 
     resolved = LlmProvider.from_value(provider)
+    if resolved.uses_vendor_cli:
+        raise RuntimeError(
+            "Cursor provider cannot use the HTTP stream caller; "
+            "Send uses the local agent CLI instead."
+        )
 
     async def _call(prepared: PreparedChatRequest) -> Sequence[StreamEvent]:
         client = llm_client_for_provider(resolved)

@@ -395,4 +395,8 @@ def test_search_falls_back_to_grep(monkeypatch: pytest.MonkeyPatch, tmp_path: Pa
 def test_coding_harness_labels() -> None:
     assert CodingHarness.BUILT_IN.label == "Built-In"
     assert CodingHarness.NONE.label == "None"
+    assert CodingHarness.VENDOR.label == "Vendor"
     assert CodingHarness.from_value("Built-In") is CodingHarness.BUILT_IN
+    assert CodingHarness.from_value("vendor") is CodingHarness.VENDOR
+    assert CodingHarness.VENDOR.uses_vendor_cli is True
+    assert CodingHarness.VENDOR.uses_tools is False

@@ -131,14 +131,20 @@ def normalize_side_settings(settings: Mapping[str, Any]) -> dict[str, Any]:
     run_commands = normalize_bool_setting(
         settings.get("run_commands", False), field="run_commands"
     )
+    if provider is LlmProvider.CURSOR:
+        model = normalize_cursor_model(model)
 
     generation_parameters = parse_generation_parameters(
         settings.get("generation_parameters", {})
     )
     raw_flags = dict(settings.get("capability_flags") or {})
-    # cwd gates disk; Built-In harness enables tool use for that side.
+    # cwd gates disk; Built-In / Vendor / Cursor enable tool-capable sides.
     raw_flags["has_source_code_access"] = bool(cwd)
-    raw_flags["can_use_tools"] = harness.uses_tools
+    raw_flags["can_use_tools"] = (
+        harness.uses_tools
+        or harness.uses_vendor_cli
+        or provider.uses_vendor_cli
+    )
     flags = CapabilityFlags.from_mapping(raw_flags)
     response_display = parse_response_display(
         settings.get(
@@ -174,6 +180,21 @@ def normalize_cwd(value: object) -> str:
     if not path.is_absolute():
         path = Path.cwd() / path
     return str(path.resolve(strict=False))
+
+
+def normalize_cursor_model(value: str) -> str:
+    """Require Cursor provider model ``agent`` or ``agent:<cursor-model>``."""
+    text = value.strip()
+    if not text:
+        return "agent"
+    from mediatrix.infrastructure.vendor_cli import parse_vendor_model
+
+    spec = parse_vendor_model(text)
+    if spec.binary != "agent":
+        raise ValueError(
+            "Cursor provider requires model 'agent' or 'agent:<cursor-model>'"
+        )
+    return spec.display
 
 
 def normalize_write_files(value: object) -> bool:

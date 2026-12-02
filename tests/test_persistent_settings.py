@@ -106,6 +106,12 @@ def test_harness_gates_tool_flag() -> None:
     assert built_in["harness"] == "built_in"
     assert built_in["capability_flags"]["can_use_tools"] is True
 
+    vendor = normalize_side_settings(
+        _full_settings(harness="vendor", model="agent")
+    )
+    assert vendor["harness"] == "vendor"
+    assert vendor["capability_flags"]["can_use_tools"] is True
+
     with pytest.raises(ValueError, match="harness"):
         normalize_side_settings(_full_settings(harness="external"))
 
@@ -161,6 +167,23 @@ def test_model_role_and_capability_validation() -> None:
 
     with pytest.raises(ValueError, match="LLM provider"):
         normalize_side_settings(_full_settings(provider="acme"))
+
+    cursor = normalize_side_settings(
+        _full_settings(provider="cursor", model="agent", cwd="")
+    )
+    assert cursor["provider"] == "cursor"
+    assert cursor["model"] == "agent"
+    assert cursor["capability_flags"]["can_use_tools"] is True
+
+    cursor_model = normalize_side_settings(
+        _full_settings(provider="cursor", model="agent:composer-2")
+    )
+    assert cursor_model["model"] == "agent:composer-2"
+    assert normalize_side_settings(
+        _full_settings(provider="cursor", model="")
+    )["model"] == "agent"
+    with pytest.raises(ValueError, match="Cursor provider requires model"):
+        normalize_side_settings(_full_settings(provider="cursor", model="claude"))
 
 
 def test_capability_flags_provide_reminders_but_grant_none() -> None:
@@ -278,12 +301,14 @@ def test_settings_page_renders_separate_ab_forms(store: SettingsStore) -> None:
     assert ">OpenAI<" in html
     assert ">xAI<" in html
     assert ">Anthropic<" in html
+    assert ">Cursor<" in html
     assert 'name="response_display"' in html
     assert 'name="cwd"' in html
     assert "Working directory (cwd)" in html
     assert "Leave empty to deny disk access" in html
     assert 'name="harness"' in html
     assert ">Built-In<" in html
+    assert ">Vendor<" in html
     assert ">None<" in html
     assert 'name="write_files"' in html
     assert "Write Files" in html

@@ -189,7 +189,13 @@ def _render_side_form(side: ModelSide, settings: Mapping[str, Any]) -> str:
             <label class="form-label" for="{side_key}-model">Model</label>
             <input class="form-control" id="{side_key}-model" name="model"
                    value="{escape(str(settings.get('model', '')))}"
-                   placeholder="e.g. gpt-6-luna">
+                   placeholder="e.g. gpt-6-luna or agent:composer-2">
+            <div class="form-text">
+              HTTP providers: model id. Cursor provider: <code>agent</code>
+              or <code>agent:&lt;cursor-model&gt;</code>. Vendor harness: CLI
+              name (<code>agent</code>/<code>claude</code>/<code>codex</code>)
+              or <code>binary:model</code>.
+            </div>
           </div>
           <div>
             <label class="form-label" for="{side_key}-cwd">Working directory (cwd)</label>
@@ -197,7 +203,8 @@ def _render_side_form(side: ModelSide, settings: Mapping[str, Any]) -> str:
                    value="{cwd_value}"
                    placeholder="/absolute/path/to/project">
             <div class="form-text">
-              Directory this LLM may view. Leave empty to deny disk access.
+              Directory this LLM may view. Required for Built-In and Vendor.
+              Leave empty to deny disk access for None.
             </div>
           </div>
           <div>
@@ -206,8 +213,10 @@ def _render_side_form(side: ModelSide, settings: Mapping[str, Any]) -> str:
               {_harness_options(settings.get("harness"))}
             </select>
             <div class="form-text">
-              Built-In attaches the app coding harness (list_dir, read_file,
-              search, echo) scoped to cwd. None disables harness tools.
+              Built-In: app tool loop under cwd. Vendor: invoke a coding CLI
+              (<code>agent</code>/<code>claude</code>/<code>codex</code>) in
+              print mode with session resume. None: HTTP chat only. Provider is
+              ignored for Vendor.
             </div>
           </div>
           <div class="form-check">

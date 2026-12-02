@@ -55,6 +55,7 @@ def seed_harness_context(
         harness=str(settings.get("harness", "built_in")),
         write_files=write_files_enabled(settings),
         run_commands=run_commands_enabled(settings),
+        model=str(settings.get("model", "") or ""),
     )
     context = HarnessContext(instructions)
     prior: list[dict[str, Any]] = []

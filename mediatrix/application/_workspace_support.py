@@ -156,6 +156,7 @@ def build_prepared_request(
         harness=harness,
         write_files=write_files,
         run_commands=run_commands,
+        model=str(settings.get("model", "") or ""),
     )
 
     messages: list[dict[str, str]] = []

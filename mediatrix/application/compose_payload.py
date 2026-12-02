@@ -71,6 +71,7 @@ def compose_payload(
         harness=harness,
         write_files=write_files,
         run_commands=run_commands,
+        model=str(target_settings.get("model", "") or ""),
     )
     messages: list[dict[str, str]] = []
     if system_content.strip():

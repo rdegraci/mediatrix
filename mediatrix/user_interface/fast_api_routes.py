@@ -360,7 +360,8 @@ def _settings_from_form(form: Any) -> dict[str, Any]:
         },
         "capability_flags": {
             "has_source_code_access": bool(cwd),
-            "can_use_tools": harness in {"built_in", "built-in", "builtin"},
+            "can_use_tools": harness
+            in {"built_in", "built-in", "builtin", "vendor", "cli"},
         },
         "response_display": str(form.get("response_display", "final_result_only")),
     }
@@ -415,7 +416,8 @@ def _settings_from_form_lenient(form: Any) -> dict[str, Any]:
             "generation_parameters": params,
             "capability_flags": {
                 "has_source_code_access": bool(cwd),
-                "can_use_tools": harness in {"built_in", "built-in", "builtin"},
+                "can_use_tools": harness
+                in {"built_in", "built-in", "builtin", "vendor", "cli"},
             },
             "response_display": str(
                 form.get("response_display", "final_result_only")

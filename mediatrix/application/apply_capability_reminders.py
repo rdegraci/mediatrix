@@ -5,6 +5,11 @@ from __future__ import annotations
 from mediatrix.domain.capability_flags import CapabilityFlags
 from mediatrix.domain.coding_harness import CodingHarness
 from mediatrix.infrastructure.built_in_harness import harness_system_note
+from mediatrix.infrastructure.vendor_cli import (
+    VendorCliSpec,
+    parse_vendor_model,
+    vendor_system_note,
+)
 
 
 NO_DISK_ACCESS_REMINDER = (
@@ -14,6 +19,11 @@ NO_DISK_ACCESS_REMINDER = (
 
 NO_HARNESS_REMINDER = (
     "Harness: None — no coding harness tools are attached for this side."
+)
+
+VENDOR_NO_CWD_REMINDER = (
+    "Harness: Vendor coding CLI is enabled, but cwd is empty so "
+    "the CLI must not assume a workspace."
 )
 
 
@@ -34,6 +44,7 @@ def apply_capability_reminders(
     harness: str | CodingHarness = CodingHarness.NONE,
     write_files: bool = False,
     run_commands: bool = False,
+    model: str = "",
 ) -> str:
     """Append reminders for cwd/disk access and harness selection."""
     if not isinstance(system_prompt, str):
@@ -44,6 +55,8 @@ def apply_capability_reminders(
         raise ValueError("write_files must be a boolean")
     if not isinstance(run_commands, bool):
         raise ValueError("run_commands must be a boolean")
+    if not isinstance(model, str):
+        raise ValueError("model must be a string")
     # flags retained for callers; harness drives tool reminders.
     if not isinstance(flags, (CapabilityFlags, dict)):
         raise ValueError("flags must be CapabilityFlags or a mapping")
@@ -65,9 +78,21 @@ def apply_capability_reminders(
                 run_commands=run_commands,
             )
         )
+    elif selected is CodingHarness.VENDOR:
+        reminders.append(_vendor_reminder(cwd=cwd_text, model=model))
     else:
         reminders.append(NO_HARNESS_REMINDER)
     reminder_block = "\n".join(reminders)
     if not system_prompt.strip():
         return reminder_block
     return f"{system_prompt.rstrip()}\n\n{reminder_block}"
+
+
+def _vendor_reminder(*, cwd: str, model: str) -> str:
+    if not cwd:
+        return VENDOR_NO_CWD_REMINDER
+    try:
+        spec = parse_vendor_model(model) if model.strip() else VendorCliSpec("agent")
+    except ValueError:
+        spec = VendorCliSpec("agent")
+    return vendor_system_note(cwd=cwd, spec=spec)

@@ -23,6 +23,7 @@ from mediatrix.application.buffer_final_result import buffer_final_result
 from mediatrix.application.compose_payload import compose_payload, compose_user_text
 from mediatrix.application.record_last_sent import record_last_sent
 from mediatrix.application.run_harness_turn import run_harness_turn
+from mediatrix.application.run_vendor_turn import run_vendor_turn
 from mediatrix.domain.compose_mode import ComposeMode
 from mediatrix.domain.conversation_turn import ConversationTurn
 from mediatrix.domain.generation_status import begin_generation
@@ -36,6 +37,7 @@ from mediatrix.infrastructure.history_store import HistoryStore
 from mediatrix.infrastructure.session_store import SessionStore
 from mediatrix.infrastructure.settings_store import SettingsStore
 from mediatrix.infrastructure.stream_buffer import StreamBuffer, StreamEvent
+from mediatrix.infrastructure.vendor_cli import vendor_harness_enabled
 
 logger = logging.getLogger(__name__)
 
@@ -82,7 +84,18 @@ async def execute_send(
 
         # Prefer an explicitly injected caller (tests / custom wiring) over harness.
         explicit_transport = model_caller is not None or stream_caller is not None
-        if harness_enabled(settings) and not explicit_transport:
+        if vendor_harness_enabled(settings) and not explicit_transport:
+            reply, harness_events = run_vendor_turn(
+                side=target,
+                settings=settings,
+                history=history,
+                composed_user_text=composed,
+                session_store=active_session,
+            )
+            buffer_final_result(
+                harness_events, buffer=StreamBuffer(), side=target
+            )
+        elif harness_enabled(settings) and not explicit_transport:
             reply, harness_events = run_harness_turn(
                 settings=settings,
                 history=history,

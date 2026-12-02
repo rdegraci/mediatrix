@@ -15,6 +15,10 @@ from mediatrix.application.apply_capability_reminders import (
 from mediatrix.application.compose_payload import compose_payload, compose_user_text
 from mediatrix.domain.capability_flags import CapabilityFlags
 from mediatrix.infrastructure.built_in_harness import harness_system_note
+from mediatrix.infrastructure.vendor_cli import (
+    parse_vendor_model,
+    vendor_system_note,
+)
 from mediatrix.domain.compose_mode import ComposeMode
 from mediatrix.domain.conversation_turn import ConversationTurn
 from mediatrix.domain.mediation_message import MediationMessage
@@ -234,6 +238,21 @@ def test_apply_capability_reminders_inclusion_and_omission() -> None:
     )
     assert "Write tools are disabled" in read_only
     assert "run_command is disabled" in read_only
+
+    vendor = apply_capability_reminders(
+        base,
+        CapabilityFlags(has_source_code_access=True, can_use_tools=True),
+        cwd="/repo",
+        harness="vendor",
+        model="agent:composer-2",
+    )
+    assert (
+        vendor_system_note(
+            cwd="/repo",
+            spec=parse_vendor_model("agent:composer-2"),
+        )
+        in vendor
+    )
 
     reminders_only = apply_capability_reminders(
         "   ",

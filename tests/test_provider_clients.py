@@ -51,3 +51,12 @@ def test_llm_client_for_xai(monkeypatch: pytest.MonkeyPatch) -> None:
     client = llm_client_for_provider("xai")
     assert client.base_url == "https://api.x.ai/v1"
     assert client.has_api_key
+
+
+def test_cursor_provider_is_cli_not_http() -> None:
+    assert LlmProvider.CURSOR.label == "Cursor"
+    assert LlmProvider.CURSOR.uses_vendor_cli is True
+    with pytest.raises(ValueError, match="no HTTP base URL"):
+        base_url_for_provider("cursor")
+    with pytest.raises(RuntimeError, match="agent CLI"):
+        llm_client_for_provider("cursor")
