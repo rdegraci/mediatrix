@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Mapping
@@ -131,12 +132,16 @@ def parse_generation_parameters(value: object) -> dict[str, float | int]:
             )
         if key == "temperature":
             temperature = float(raw)
+            if not math.isfinite(temperature):
+                raise ValueError("temperature must be a finite number")
             if temperature < 0.0 or temperature > 2.0:
                 raise ValueError("temperature must be between 0.0 and 2.0")
             parsed[key] = temperature
         elif key == "max_tokens":
-            # Reject fractions before int() truncates (e.g. 12.5 → 12).
-            if isinstance(raw, float) and not raw.is_integer():
+            # Reject non-finite and fractions before int() truncates.
+            if isinstance(raw, float) and (
+                not math.isfinite(raw) or not raw.is_integer()
+            ):
                 raise ValueError("max_tokens must be a positive integer")
             max_tokens = int(raw)
             if max_tokens < 1:
@@ -144,11 +149,18 @@ def parse_generation_parameters(value: object) -> dict[str, float | int]:
             parsed[key] = max_tokens
         elif key == "top_p":
             top_p = float(raw)
+            if not math.isfinite(top_p):
+                raise ValueError("top_p must be a finite number")
             if top_p <= 0.0 or top_p > 1.0:
                 raise ValueError("top_p must be between 0.0 (exclusive) and 1.0")
             parsed[key] = top_p
         else:
             # Allow additional numeric knobs without inventing semantics.
+            # Reject NaN/infinity: they pass no range gate and are not JSON-safe.
+            if isinstance(raw, float) and not math.isfinite(raw):
+                raise ValueError(
+                    f"generation_parameters[{key!r}] must be a finite number"
+                )
             if isinstance(raw, float) and raw.is_integer():
                 parsed[key] = int(raw)
             else:
