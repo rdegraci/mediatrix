@@ -136,6 +136,35 @@ def test_failure_and_incomplete_do_not_replace_prior() -> None:
     assert status.panel_text == "stable prior again"
 
 
+def test_iterator_exception_clears_indicator_keeps_prior_artifact() -> None:
+    """Raised mid-stream must fail the target, not leave it generating."""
+    status = GenerationStatus(side=ModelSide.A)
+    prior = "prior artifact intact"
+    status.start(
+        prior,
+        response_display=ResponseDisplayPreference.LIVE_STREAM,
+    )
+    indicator = GeneratingIndicator(ModelSide.A, status=status)
+    assert indicator.visible
+    assert status.panel_text == prior
+
+    def raising_stream():
+        yield StreamEvent.answer("partial that must not stick")
+        raise ConnectionError("transport disconnect")
+
+    with pytest.raises(ConnectionError, match="transport disconnect"):
+        buffer_final_result(raising_stream(), status=status)
+
+    assert status.phase is GenerationPhase.FAILED
+    assert status.error == "transport disconnect"
+    assert status.final_reply is None
+    assert status.answer_preview == ""
+    assert status.panel_text == prior
+    assert not status.is_generating
+    assert not status.show_indicator
+    assert not indicator.visible
+
+
 def test_live_stream_override_previews_answer_only() -> None:
     status = GenerationStatus(side=ModelSide.A)
     status.start(
@@ -212,15 +241,18 @@ def test_panels_render_indicator_and_collapsed_raw_stream() -> None:
     )
     status_b.update_progress(answer_preview="live B")
 
-    html_a = ArtifactPanelA(status=status_a).render()
-    html_b = ArtifactPanelB(status=status_b).render()
+    panel_a = ArtifactPanelA(text=status_a.panel_text, status=status_a)
+    panel_b = ArtifactPanelB(text=status_b.panel_text, status=status_b)
+    html_a = panel_a.render()
+    html_b = panel_b.render()
+    raw_a = panel_a.render_stream()
 
     assert "Generating…" in html_a
     assert "left prior" in html_a
     assert 'data-side="a"' in html_a
-    assert "raw-stream-view" in html_a
-    assert "<details" in html_a
-    assert " open" not in html_a.split("raw-stream-view", 1)[1].split(">", 1)[0]
+    assert "raw-stream-view" in raw_a
+    assert "<details" in raw_a
+    assert " open" not in raw_a.split("raw-stream-view", 1)[1].split(">", 1)[0]
 
     assert "Generating…" in html_b
     assert "live B" in html_b
