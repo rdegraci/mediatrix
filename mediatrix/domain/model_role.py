@@ -34,12 +34,30 @@ class ModelRole:
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, Any]) -> ModelRole:
-        """Build a role from a settings mapping fragment."""
+        """Build a role from a settings mapping fragment.
+
+        Explicit non-string values are rejected, including when supplied via
+        aliases (``label``, ``standing_prompt``). Omitted optional fields keep
+        their empty-string defaults.
+        """
         return cls(
-            label=str(data.get("role_label", data.get("label", ""))),
-            description=str(data.get("description", "")),
-            system_prompt=str(
-                data.get("system_prompt", data.get("standing_prompt", ""))
+            label=_string_field(
+                data,
+                keys=("role_label", "label"),
+                default="",
+                field_name="role label",
+            ),
+            description=_string_field(
+                data,
+                keys=("description",),
+                default="",
+                field_name="role description",
+            ),
+            system_prompt=_string_field(
+                data,
+                keys=("system_prompt", "standing_prompt"),
+                default="",
+                field_name="system prompt",
             ),
         )
 
@@ -59,6 +77,23 @@ class ModelRole:
         if self.system_prompt.strip():
             parts.append(self.system_prompt.strip())
         return "\n\n".join(parts)
+
+
+def _string_field(
+    data: Mapping[str, Any],
+    *,
+    keys: tuple[str, ...],
+    default: str,
+    field_name: str,
+) -> str:
+    """Return the first present key as a string, or ``default`` when omitted."""
+    for key in keys:
+        if key in data:
+            value = data[key]
+            if not isinstance(value, str):
+                raise ValueError(f"{field_name} must be a string")
+            return value
+    return default
 
 
 def parse_response_display(value: object) -> ResponseDisplayPreference:

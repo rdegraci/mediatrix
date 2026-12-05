@@ -115,6 +115,28 @@ def test_model_role_and_capability_validation() -> None:
     with pytest.raises(ValueError, match="role label must not be empty"):
         ModelRole(label="  ", description="", system_prompt="")
 
+    with pytest.raises(ValueError, match="role label must be a string"):
+        ModelRole.from_mapping({"role_label": None})
+
+    with pytest.raises(ValueError, match="role label must be a string"):
+        ModelRole.from_mapping({"label": 12})
+
+    with pytest.raises(ValueError, match="role description must be a string"):
+        ModelRole.from_mapping({"role_label": "Ok", "description": True})
+
+    with pytest.raises(ValueError, match="system prompt must be a string"):
+        ModelRole.from_mapping({"role_label": "Ok", "standing_prompt": ["x"]})
+
+    omitted = ModelRole.from_mapping({"role_label": "Only Label"})
+    assert omitted.description == ""
+    assert omitted.system_prompt == ""
+
+    via_aliases = ModelRole.from_mapping(
+        {"label": "Alias Role", "standing_prompt": "Brief them."}
+    )
+    assert via_aliases.label == "Alias Role"
+    assert via_aliases.system_prompt == "Brief them."
+
     with pytest.raises(ValueError, match="has_source_code_access must be a boolean"):
         CapabilityFlags.from_mapping({"has_source_code_access": "yes"})
 
@@ -131,6 +153,62 @@ def test_model_role_and_capability_validation() -> None:
 
     with pytest.raises(ValueError, match="LLM provider"):
         normalize_side_settings(_full_settings(provider="acme"))
+
+
+def test_save_rejects_non_string_role_fields_without_mutating_store(
+    store: SettingsStore,
+) -> None:
+    """Invalid role fields must fail before persistence and leave prior settings."""
+    prior = _full_settings(
+        role_label="Keep Me",
+        description="Prior description",
+        system_prompt="Prior briefing",
+        model="prior-model",
+    )
+    save_settings(ModelSide.A, prior, store=store)
+    before = dict(load_settings(ModelSide.A, store=store))
+
+    invalid_cases: list[dict[str, object]] = [
+        _full_settings(role_label=None),
+        _full_settings(description=42),
+        _full_settings(system_prompt={"nested": True}),
+    ]
+    alias_null_label = _full_settings()
+    del alias_null_label["role_label"]
+    alias_null_label["label"] = None
+    invalid_cases.append(alias_null_label)
+
+    alias_bad_prompt = _full_settings()
+    del alias_bad_prompt["system_prompt"]
+    alias_bad_prompt["standing_prompt"] = 3.14
+    invalid_cases.append(alias_bad_prompt)
+
+    for payload in invalid_cases:
+        with pytest.raises(ValueError, match="must be a string"):
+            save_settings(ModelSide.A, payload, store=store)
+        assert dict(load_settings(ModelSide.A, store=store)) == before
+
+    omitted_optionals = {
+        "role_label": "Minimal Role",
+        "model": "minimal-model",
+        "provider": "openai",
+        "cwd": "",
+        "harness": "none",
+        "generation_parameters": {"temperature": 0.7, "max_tokens": 100, "top_p": 1.0},
+        "capability_flags": {
+            "has_source_code_access": False,
+            "can_use_tools": False,
+        },
+        "response_display": ResponseDisplayPreference.FINAL_RESULT_ONLY.value,
+    }
+    normalized = normalize_side_settings(omitted_optionals)
+    assert normalized["description"] == ""
+    assert normalized["system_prompt"] == ""
+    save_settings(ModelSide.A, omitted_optionals, store=store)
+    loaded = load_settings(ModelSide.A, store=store)
+    assert loaded["role_label"] == "Minimal Role"
+    assert loaded["description"] == ""
+    assert loaded["system_prompt"] == ""
 
 
 def test_capability_flags_provide_reminders_but_grant_none() -> None:
