@@ -50,10 +50,11 @@ def run_vendor_turn(
         {"submission": turn.submission, "reply": turn.reply}
         for turn in history
     ]
-    # Prefer CLI session resume over dumping long prior transcripts.
+    # A resumed CLI chat already holds the briefing and earlier turns.
+    # Sending them again makes every later call larger.
     session_id = session_store.get_vendor_session_id(side)
     prompt = build_vendor_prompt(
-        standing_prompt=standing,
+        standing_prompt="" if session_id else standing,
         composed_user_text=composed_user_text,
         history=() if session_id else prior,
     )

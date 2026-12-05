@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
 
 from mediatrix.application.run_vendor_turn import run_vendor_turn
+from mediatrix.domain.conversation_turn import ConversationTurn
 from mediatrix.domain.model_side import ModelSide
 from mediatrix.infrastructure.session_store import SessionStore
 from mediatrix.infrastructure.vendor_cli import (
@@ -197,10 +199,22 @@ def test_run_vendor_turn_persists_session(tmp_path: Path, monkeypatch: pytest.Mo
         "response_display": "final_result_only",
     }
 
+    prior = ConversationTurn(
+        side=ModelSide.B,
+        submission="older ask",
+        reply="older answer",
+        created_at=datetime(2026, 12, 4, tzinfo=timezone.utc),
+    )
+
     def fake_run_vendor_cli(**kwargs):
         from mediatrix.infrastructure.vendor_cli import VendorCliResult
 
         assert kwargs["session_id"] is None
+        prompt = kwargs["prompt"]
+        assert "Ship it." in prompt
+        assert "older ask" in prompt
+        assert "older answer" in prompt
+        assert prompt.endswith("implement feature")
         return VendorCliResult(
             text="done",
             session_id="chat-1",
@@ -216,7 +230,7 @@ def test_run_vendor_turn_persists_session(tmp_path: Path, monkeypatch: pytest.Mo
     reply, events = run_vendor_turn(
         side=ModelSide.B,
         settings=settings,
-        history=(),
+        history=(prior,),
         composed_user_text="implement feature",
         session_store=store,
     )
@@ -228,6 +242,7 @@ def test_run_vendor_turn_persists_session(tmp_path: Path, monkeypatch: pytest.Mo
         from mediatrix.infrastructure.vendor_cli import VendorCliResult
 
         assert kwargs["session_id"] == "chat-1"
+        assert kwargs["prompt"] == "follow up"
         return VendorCliResult(
             text="again",
             session_id="chat-1",
@@ -243,7 +258,7 @@ def test_run_vendor_turn_persists_session(tmp_path: Path, monkeypatch: pytest.Mo
     reply2, _ = run_vendor_turn(
         side=ModelSide.B,
         settings=settings,
-        history=(),
+        history=(prior,),
         composed_user_text="follow up",
         session_store=store,
     )
