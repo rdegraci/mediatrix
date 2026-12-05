@@ -155,6 +155,32 @@ def test_model_role_and_capability_validation() -> None:
         normalize_side_settings(_full_settings(provider="acme"))
 
 
+def test_save_rejects_fractional_max_tokens_leaves_prior_unchanged(
+    tmp_path: Path,
+) -> None:
+    """Non-integral max_tokens must fail before persist; reopen keeps prior value."""
+    db_path = tmp_path / "settings.sqlite3"
+    first = SettingsStore(db_path)
+    prior = _full_settings(
+        generation_parameters={"temperature": 0.5, "max_tokens": 2048, "top_p": 1.0},
+    )
+    save_settings(ModelSide.A, prior, store=first)
+    first.close()
+
+    second = SettingsStore(db_path)
+    invalid = _full_settings(
+        generation_parameters={"temperature": 0.5, "max_tokens": 12.5, "top_p": 1.0},
+    )
+    with pytest.raises(ValueError, match="max_tokens must be a positive integer"):
+        save_settings(ModelSide.A, invalid, store=second)
+    second.close()
+
+    reopened = SettingsStore(db_path)
+    loaded = load_settings(ModelSide.A, store=reopened)
+    assert loaded["generation_parameters"]["max_tokens"] == 2048
+    reopened.close()
+
+
 def test_save_rejects_non_string_role_fields_without_mutating_store(
     store: SettingsStore,
 ) -> None:

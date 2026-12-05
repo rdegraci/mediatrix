@@ -135,6 +135,9 @@ def parse_generation_parameters(value: object) -> dict[str, float | int]:
                 raise ValueError("temperature must be between 0.0 and 2.0")
             parsed[key] = temperature
         elif key == "max_tokens":
+            # Reject fractions before int() truncates (e.g. 12.5 → 12).
+            if isinstance(raw, float) and not raw.is_integer():
+                raise ValueError("max_tokens must be a positive integer")
             max_tokens = int(raw)
             if max_tokens < 1:
                 raise ValueError("max_tokens must be a positive integer")
