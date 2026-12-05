@@ -125,6 +125,33 @@ def test_reload_persistence_across_store_reopen(tmp_path: Path) -> None:
     assert load_working_artifact(ModelSide.B, store=reopened).revision == 1
 
 
+def test_older_revision_cannot_overwrite_newer_on_reload(
+    artifact_store: ArtifactStore,
+) -> None:
+    """Out-of-order saves must keep the newer persisted revision after reload."""
+    newer = save_working_artifact(
+        ModelSide.A,
+        "revision two text",
+        revision=2,
+        store=artifact_store,
+    )
+    assert newer.text == "revision two text"
+    assert newer.revision == 2
+
+    stale = save_working_artifact(
+        ModelSide.A,
+        "revision one text",
+        revision=1,
+        store=artifact_store,
+    )
+    assert stale.text == "revision two text"
+    assert stale.revision == 2
+
+    reloaded = load_working_artifact(ModelSide.A, store=artifact_store)
+    assert reloaded.text == "revision two text"
+    assert reloaded.revision == 2
+
+
 def test_editing_alone_does_not_send(stores: dict[str, Any]) -> None:
     calls: list[object] = []
 

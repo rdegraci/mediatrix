@@ -15,7 +15,11 @@ def save_working_artifact(
     revision: int | None = None,
     store: ArtifactStore | None = None,
 ) -> WorkingArtifact:
-    """Persist the current edit; leave history and Last-sent unchanged."""
+    """Persist the current edit; leave history and Last-sent unchanged.
+
+    Older revisions do not overwrite a newer persisted revision for the same
+    side. The returned artifact reflects what the store kept after the write.
+    """
     model_side = ModelSide.from_value(side)
     if isinstance(artifact, WorkingArtifact):
         if artifact.side is not model_side:

@@ -60,11 +60,20 @@ class ArtifactStore:
             connection.execute(
                 """
                 INSERT INTO working_artifacts (side, text, revision) VALUES (?, ?, ?)
-                ON CONFLICT(side) DO UPDATE SET text = excluded.text, revision = excluded.revision
+                ON CONFLICT(side) DO UPDATE SET
+                    text = excluded.text,
+                    revision = excluded.revision
+                WHERE excluded.revision >= working_artifacts.revision
                 """,
                 (artifact.side.value, artifact.text, artifact.revision),
             )
-        return artifact
+            row = connection.execute(
+                "SELECT text, revision FROM working_artifacts WHERE side = ?",
+                (artifact.side.value,),
+            ).fetchone()
+        if row is None:
+            return artifact
+        return WorkingArtifact(artifact.side, str(row["text"]), int(row["revision"]))
 
     def close(self) -> None:
         return None
