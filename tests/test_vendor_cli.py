@@ -71,16 +71,19 @@ def test_run_agent_starts_session(tmp_path: Path) -> None:
 
     def fake_run(argv, **kwargs):
         calls.append(list(argv))
+        prompt_path = Path(argv[argv.index("--prompt-file") + 1])
+        assert prompt_path.read_text(encoding="utf-8") == "- do the thing"
         completed = MagicMock()
         completed.returncode = 0
         completed.stderr = ""
         completed.stdout = "hello from agent\n"
         return completed
 
+    prompt = "- do the thing"
     result = run_vendor_cli(
         spec=parse_vendor_model("agent:composer-2"),
         cwd=str(tmp_path),
-        prompt="do the thing",
+        prompt=prompt,
         session_id=None,
         runner=fake_run,
         which=fake_which,
@@ -101,10 +104,14 @@ def test_run_agent_starts_session(tmp_path: Path) -> None:
     session_id = argv[argv.index("--session-id") + 1]
     assert result.session_id == session_id
     uuid.UUID(session_id)
-    assert argv[-1] == "do the thing"
+    prompt_path = Path(argv[argv.index("--prompt-file") + 1])
+    assert prompt not in argv
+    assert not prompt_path.exists()
 
 
 def test_run_agent_reuses_session(tmp_path: Path) -> None:
+    prompt_paths: list[Path] = []
+
     def fake_which(name: str) -> str | None:
         return "/usr/bin/agent" if name == "agent" else None
 
@@ -115,6 +122,10 @@ def test_run_agent_reuses_session(tmp_path: Path) -> None:
         assert argv[argv.index("--output-format") + 1] == "plain"
         assert "--cwd" in argv
         assert "--always-approve" in argv
+        prompt_path = Path(argv[argv.index("--prompt-file") + 1])
+        prompt_paths.append(prompt_path)
+        assert prompt_path.read_text(encoding="utf-8") == "next"
+        assert "next" not in argv
         completed = MagicMock()
         completed.returncode = 0
         completed.stdout = "continued\n"
@@ -131,6 +142,7 @@ def test_run_agent_reuses_session(tmp_path: Path) -> None:
     )
     assert result.text == "continued"
     assert result.session_id == "existing"
+    assert prompt_paths and not prompt_paths[0].exists()
 
 
 def test_run_claude_json_captures_session(tmp_path: Path) -> None:

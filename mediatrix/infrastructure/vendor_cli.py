@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -220,29 +221,43 @@ def _run_agent(
         argv.extend(["--resume", active_session])
     else:
         argv.extend(["--session-id", active_session])
-    argv.append(prompt)
-    completed = runner(
-        argv,
-        check=False,
-        capture_output=True,
-        text=True,
-        cwd=cwd,
-        timeout=timeout,
-        shell=False,
+    # A panel can exceed ARG_MAX or start with "-". The CLI reads it from a file.
+    prompt_file = tempfile.NamedTemporaryFile(
+        mode="w",
+        encoding="utf-8",
+        prefix="mediatrix-agent-",
+        suffix=".txt",
+        delete=False,
     )
-    text = (completed.stdout or "").strip()
-    if completed.returncode != 0 and not text:
-        detail = (completed.stderr or "").strip()
-        raise RuntimeError(
-            f"agent failed (exit {completed.returncode}): {detail}"
+    prompt_path = Path(prompt_file.name)
+    try:
+        with prompt_file:
+            prompt_file.write(prompt)
+        argv.extend(["--prompt-file", str(prompt_path)])
+        completed = runner(
+            argv,
+            check=False,
+            capture_output=True,
+            text=True,
+            cwd=cwd,
+            timeout=timeout,
+            shell=False,
         )
-    return VendorCliResult(
-        text=text,
-        session_id=active_session,
-        argv=tuple(argv),
-        exit_code=completed.returncode,
-        stderr=(completed.stderr or "").strip(),
-    )
+        text = (completed.stdout or "").strip()
+        if completed.returncode != 0 and not text:
+            detail = (completed.stderr or "").strip()
+            raise RuntimeError(
+                f"agent failed (exit {completed.returncode}): {detail}"
+            )
+        return VendorCliResult(
+            text=text,
+            session_id=active_session,
+            argv=tuple(argv),
+            exit_code=completed.returncode,
+            stderr=(completed.stderr or "").strip(),
+        )
+    finally:
+        prompt_path.unlink(missing_ok=True)
 
 
 def _run_claude(
