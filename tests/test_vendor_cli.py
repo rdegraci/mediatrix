@@ -15,6 +15,7 @@ from mediatrix.domain.conversation_turn import ConversationTurn
 from mediatrix.domain.model_side import ModelSide
 from mediatrix.infrastructure.session_store import SessionStore
 from mediatrix.infrastructure.vendor_cli import (
+    VendorCliResult,
     parse_vendor_model,
     require_cwd_for_vendor,
     resolve_vendor_binary,
@@ -282,3 +283,96 @@ def test_run_vendor_turn_persists_session(tmp_path: Path, monkeypatch: pytest.Mo
         session_store=store,
     )
     assert reply2 == "again"
+
+
+def test_nonzero_exit_with_stdout_is_an_error(tmp_path: Path) -> None:
+    prompt_paths: list[Path] = []
+
+    def fake_which(name: str) -> str | None:
+        return f"/usr/bin/{name}"
+
+    def fake_run(argv, **kwargs):
+        if "--prompt-file" in argv:
+            prompt_paths.append(Path(argv[argv.index("--prompt-file") + 1]))
+        completed = MagicMock()
+        completed.returncode = 2
+        completed.stdout = "partial answer\n"
+        completed.stderr = "tool crashed"
+        return completed
+
+    for model in ("agent", "claude", "codex"):
+        with pytest.raises(RuntimeError, match=rf"{model} failed \(exit 2\): tool crashed"):
+            run_vendor_cli(
+                spec=parse_vendor_model(model),
+                cwd=str(tmp_path),
+                prompt="do the thing",
+                session_id=None,
+                runner=fake_run,
+                which=fake_which,
+            )
+    assert prompt_paths and not prompt_paths[0].exists()
+
+
+def test_nonzero_exit_uses_stdout_when_stderr_is_empty(tmp_path: Path) -> None:
+    def fake_which(name: str) -> str | None:
+        return "/usr/bin/agent"
+
+    def fake_run(argv, **kwargs):
+        completed = MagicMock()
+        completed.returncode = 1
+        completed.stdout = "partial answer\n"
+        completed.stderr = ""
+        return completed
+
+    with pytest.raises(RuntimeError, match=r"agent failed \(exit 1\): partial answer"):
+        run_vendor_cli(
+            spec=parse_vendor_model("agent"),
+            cwd=str(tmp_path),
+            prompt="do the thing",
+            session_id=None,
+            runner=fake_run,
+            which=fake_which,
+        )
+
+
+def test_failed_vendor_turn_does_not_save_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = SessionStore(tmp_path / "session.sqlite3")
+    settings = {
+        "role_label": "Developer",
+        "description": "",
+        "system_prompt": "Ship it.",
+        "provider": "openai",
+        "model": "agent",
+        "cwd": str(tmp_path),
+        "harness": "vendor",
+        "write_files": False,
+        "run_commands": False,
+        "generation_parameters": {},
+        "capability_flags": {},
+        "response_display": "final_result_only",
+    }
+
+    def fake_run_vendor_cli(**kwargs):
+        return VendorCliResult(
+            text="partial answer",
+            session_id="chat-failed",
+            argv=("agent", "-p"),
+            exit_code=1,
+            stderr="tool crashed",
+        )
+
+    monkeypatch.setattr(
+        "mediatrix.application.run_vendor_turn.run_vendor_cli",
+        fake_run_vendor_cli,
+    )
+    with pytest.raises(RuntimeError, match=r"agent failed \(exit 1\): tool crashed"):
+        run_vendor_turn(
+            side=ModelSide.B,
+            settings=settings,
+            history=(),
+            composed_user_text="implement feature",
+            session_store=store,
+        )
+    assert store.get_vendor_session_id(ModelSide.B) is None

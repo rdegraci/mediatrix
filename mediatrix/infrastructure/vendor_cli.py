@@ -244,17 +244,14 @@ def _run_agent(
             shell=False,
         )
         text = (completed.stdout or "").strip()
-        if completed.returncode != 0 and not text:
-            detail = (completed.stderr or "").strip()
-            raise RuntimeError(
-                f"agent failed (exit {completed.returncode}): {detail}"
-            )
+        stderr = (completed.stderr or "").strip()
+        _raise_on_nonzero_exit("agent", completed.returncode, text, stderr)
         return VendorCliResult(
             text=text,
             session_id=active_session,
             argv=tuple(argv),
             exit_code=completed.returncode,
-            stderr=(completed.stderr or "").strip(),
+            stderr=stderr,
         )
     finally:
         prompt_path.unlink(missing_ok=True)
@@ -294,10 +291,7 @@ def _run_claude(
     )
     stdout = completed.stdout or ""
     stderr = (completed.stderr or "").strip()
-    if completed.returncode != 0 and not stdout.strip():
-        raise RuntimeError(
-            f"claude failed (exit {completed.returncode}): {stderr}"
-        )
+    _raise_on_nonzero_exit("claude", completed.returncode, stdout, stderr)
     text, new_session = _extract_claude_result(stdout, prefer_json=use_json)
     return VendorCliResult(
         text=text,
@@ -348,10 +342,7 @@ def _run_codex(
     )
     stdout = completed.stdout or ""
     stderr = (completed.stderr or "").strip()
-    if completed.returncode != 0 and not stdout.strip():
-        raise RuntimeError(
-            f"codex failed (exit {completed.returncode}): {stderr}"
-        )
+    _raise_on_nonzero_exit("codex", completed.returncode, stdout, stderr)
     text = stdout.strip()
     new_session = _extract_session_id(stdout) or _extract_session_id(stderr)
     return VendorCliResult(
@@ -384,6 +375,16 @@ def _extract_claude_result(
             session_text = str(session).strip() if session else None
             return str(result).strip(), session_text or None
     return text, _extract_session_id(stdout)
+
+
+def _raise_on_nonzero_exit(
+    name: str, returncode: int, stdout: str, stderr: str
+) -> None:
+    """A non-zero exit is a failed Send even when the CLI printed text."""
+    if returncode == 0:
+        return
+    detail = stderr.strip() or stdout.strip()
+    raise RuntimeError(f"{name} failed (exit {returncode}): {detail}")
 
 
 def _extract_session_id(text: str) -> str | None:

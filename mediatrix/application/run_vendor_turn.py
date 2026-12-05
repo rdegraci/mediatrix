@@ -78,6 +78,9 @@ def run_vendor_turn(
         prompt=prompt,
         session_id=session_id,
     )
+    if result.exit_code != 0:
+        detail = result.stderr.strip() or result.text.strip()
+        raise RuntimeError(f"{spec.binary} failed (exit {result.exit_code}): {detail}")
     if result.session_id:
         session_store.set_vendor_session_id(side, result.session_id)
     if result.stderr:
