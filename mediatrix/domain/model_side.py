@@ -37,4 +37,4 @@ class ModelSide(str, Enum):
         text = model.strip() if isinstance(model, str) else ""
         if not text:
             return base
-        return f"{base}:{text}"
+        return f"{base}: {text}"

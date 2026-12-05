@@ -381,10 +381,10 @@ def test_workspace_titles_include_configured_model(tmp_path: Path) -> None:
         page = client.get("/")
         settings = client.get("/settings")
     assert page.status_code == 200
-    assert "LLM A:agent:composer-2" in page.text
-    assert "LLM B:claude:sonnet" in page.text
-    assert "Message to LLM A:agent:composer-2" in page.text
-    assert "Message for LLM B:claude:sonnet" in page.text
+    assert "LLM A: agent:composer-2" in page.text
+    assert "LLM B: claude:sonnet" in page.text
+    assert "Message to LLM A: agent:composer-2" in page.text
+    assert "Message for LLM B: claude:sonnet" in page.text
     assert settings.status_code == 200
-    assert "LLM A:agent:composer-2" in settings.text
-    assert "LLM B:claude:sonnet" in settings.text
+    assert "LLM A: agent:composer-2" in settings.text
+    assert "LLM B: claude:sonnet" in settings.text

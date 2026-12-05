@@ -325,10 +325,10 @@ def test_settings_page_renders_separate_ab_forms(store: SettingsStore) -> None:
     assert "Write Files" in html
     assert 'name="run_commands"' in html
     assert "Run Commands" in html
-    assert "LLM A:model-a" in html
-    assert "Save LLM A:model-a" in html
-    assert "LLM B:model-b" in html
-    assert "Reset LLM B:model-b to defaults" in html
+    assert "LLM A: model-a" in html
+    assert "Save LLM A: model-a" in html
+    assert "LLM B: model-b" in html
+    assert "Reset LLM B: model-b to defaults" in html
     assert "Left Role" in html
     assert "Right Role" in html
 
@@ -365,7 +365,7 @@ def test_settings_form_post_persists_and_redisplays(tmp_path: Path) -> None:
 
         page = client.get("/settings?saved=b")
         assert page.status_code == 200
-        assert "Saved LLM B:grok-form" in page.text
+        assert "Saved LLM B: grok-form" in page.text
         assert "Dev Persist" in page.text
         assert "grok-form" in page.text
         assert 'value="built_in" selected' in page.text
@@ -400,5 +400,5 @@ def test_settings_form_post_persists_and_redisplays(tmp_path: Path) -> None:
             },
         )
         assert invalid.status_code == 400
-        assert "Could not save LLM A:x" in invalid.text
+        assert "Could not save LLM A: x" in invalid.text
         assert "role label must not be empty" in invalid.text

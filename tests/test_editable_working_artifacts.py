@@ -162,8 +162,8 @@ def test_panels_include_direct_message_boxes() -> None:
     assert 'id="direct-send-b"' in html_b
     assert "Message to LLM B" in html_b
     titled = ArtifactPanelA(text="left").render(model="agent:composer-2")
-    assert "LLM A:agent:composer-2" in titled.split("History</button>", 1)[0]
-    assert "Message to LLM A:agent:composer-2" in titled
+    assert "LLM A: agent:composer-2" in titled.split("History</button>", 1)[0]
+    assert "Message to LLM A: agent:composer-2" in titled
     assert "sends this panel" not in html_a
     assert "sends this panel" not in html_b
 
