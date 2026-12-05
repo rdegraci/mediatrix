@@ -125,7 +125,10 @@ class SettingsStore:
                     str(payload["model"]),
                     cwd,
                     harness,
-                    json.dumps(generation_parameters, sort_keys=True),
+                    # allow_nan=False rejects NaN/infinity that are not JSON-safe.
+                    json.dumps(
+                        generation_parameters, sort_keys=True, allow_nan=False
+                    ),
                     1 if flags.get("has_source_code_access") else 0,
                     1 if flags.get("can_use_tools") else 0,
                     str(payload["response_display"]),

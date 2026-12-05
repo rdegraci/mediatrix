@@ -20,7 +20,11 @@ from mediatrix.domain.capability_flags import (
     SOURCE_CODE_ACCESS_REMINDER,
     CapabilityFlags,
 )
-from mediatrix.domain.model_role import ModelRole, ResponseDisplayPreference
+from mediatrix.domain.model_role import (
+    ModelRole,
+    ResponseDisplayPreference,
+    parse_generation_parameters,
+)
 from mediatrix.domain.model_side import ModelSide
 from mediatrix.infrastructure.settings_store import SettingsStore
 from mediatrix.user_interface.settings_page import SettingsPage
@@ -178,6 +182,71 @@ def test_save_rejects_fractional_max_tokens_leaves_prior_unchanged(
     reopened = SettingsStore(db_path)
     loaded = load_settings(ModelSide.A, store=reopened)
     assert loaded["generation_parameters"]["max_tokens"] == 2048
+    reopened.close()
+
+
+def test_save_rejects_non_finite_generation_values_leaves_prior_unchanged(
+    tmp_path: Path,
+) -> None:
+    """NaN/infinity must fail before persist; reopen keeps prior generation params."""
+    db_path = tmp_path / "settings.sqlite3"
+    first = SettingsStore(db_path)
+    prior = _full_settings(
+        generation_parameters={
+            "temperature": 0.5,
+            "max_tokens": 2048,
+            "top_p": 0.9,
+            "frequency_penalty": 0.1,
+        },
+    )
+    save_settings(ModelSide.A, prior, store=first)
+    first.close()
+
+    nan = float("nan")
+    pos_inf = float("inf")
+    neg_inf = float("-inf")
+
+    with pytest.raises(ValueError, match="temperature must be a finite number"):
+        parse_generation_parameters({"temperature": nan})
+    with pytest.raises(ValueError, match="top_p must be a finite number"):
+        parse_generation_parameters({"top_p": nan})
+    with pytest.raises(ValueError, match="frequency_penalty.*finite"):
+        parse_generation_parameters({"frequency_penalty": nan})
+    with pytest.raises(ValueError, match="presence_penalty.*finite"):
+        parse_generation_parameters({"presence_penalty": pos_inf})
+    with pytest.raises(ValueError, match="seed.*finite"):
+        parse_generation_parameters({"seed": neg_inf})
+
+    second = SettingsStore(db_path)
+    invalid_cases: list[dict[str, object]] = [
+        _full_settings(generation_parameters={"temperature": nan, "max_tokens": 100}),
+        _full_settings(generation_parameters={"top_p": nan, "temperature": 0.5}),
+        _full_settings(
+            generation_parameters={
+                "temperature": 0.5,
+                "frequency_penalty": nan,
+            }
+        ),
+        _full_settings(
+            generation_parameters={
+                "temperature": 0.5,
+                "presence_penalty": pos_inf,
+            }
+        ),
+    ]
+    for payload in invalid_cases:
+        with pytest.raises(ValueError, match="finite"):
+            save_settings(ModelSide.A, payload, store=second)
+    second.close()
+
+    reopened = SettingsStore(db_path)
+    loaded = load_settings(ModelSide.A, store=reopened)
+    assert loaded["generation_parameters"] == {
+        "temperature": 0.5,
+        "max_tokens": 2048,
+        "top_p": 0.9,
+        "frequency_penalty": 0.1,
+    }
     reopened.close()
 
 
