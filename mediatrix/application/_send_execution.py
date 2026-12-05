@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Mapping, Sequence
 from typing import Any
@@ -84,8 +85,11 @@ async def execute_send(
 
         # Prefer an explicitly injected caller (tests / custom wiring) over harness.
         explicit_transport = model_caller is not None or stream_caller is not None
+        # These turns block on a process or HTTP call. A thread lets the
+        # event loop keep serving the other pane and progress polls.
         if vendor_harness_enabled(settings) and not explicit_transport:
-            reply, harness_events = run_vendor_turn(
+            reply, harness_events = await asyncio.to_thread(
+                run_vendor_turn,
                 side=target,
                 settings=settings,
                 history=history,
@@ -96,7 +100,8 @@ async def execute_send(
                 harness_events, buffer=StreamBuffer(), side=target
             )
         elif harness_enabled(settings) and not explicit_transport:
-            reply, harness_events = run_harness_turn(
+            reply, harness_events = await asyncio.to_thread(
+                run_harness_turn,
                 settings=settings,
                 history=history,
                 composed_user_text=composed,

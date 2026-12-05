@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -38,6 +39,7 @@ from mediatrix.infrastructure.history_store import HistoryStore
 from mediatrix.infrastructure.openai_compatible import PreparedChatRequest
 from mediatrix.infrastructure.session_store import SessionStore
 from mediatrix.infrastructure.settings_store import SettingsStore
+from mediatrix.infrastructure.stream_buffer import StreamEvent
 from mediatrix.user_interface.last_sent_label import LastSentLabel
 from mediatrix.user_interface.send_to_a_button import SendToAButton
 from mediatrix.user_interface.send_to_b_button import SendToBButton
@@ -470,6 +472,93 @@ def test_last_sent_label_and_record(stores: dict[str, Any]) -> None:
     record_last_sent(ModelSide.A, later, store=stores["session"])
     assert LastSentLabel(ModelSide.A, store=stores["session"]).is_most_recent() is True
     assert LastSentLabel(ModelSide.B, store=stores["session"]).is_most_recent() is False
+
+
+async def _assert_turn_yields_the_loop(
+    monkeypatch: pytest.MonkeyPatch,
+    turn_name: str,
+    send_call,
+) -> None:
+    started = threading.Event()
+    release = threading.Event()
+    loop_ran = asyncio.Event()
+
+    def blocking_turn(**kwargs):
+        started.set()
+        if not release.wait(timeout=2):
+            raise TimeoutError("event loop stayed blocked during the turn")
+        return "off-loop reply", [
+            StreamEvent.answer("off-loop reply"),
+            StreamEvent.done(),
+        ]
+
+    monkeypatch.setattr(
+        f"mediatrix.application._send_execution.{turn_name}",
+        blocking_turn,
+    )
+
+    async def watcher() -> None:
+        for _ in range(100):
+            if started.is_set():
+                loop_ran.set()
+                release.set()
+                return
+            await asyncio.sleep(0.01)
+        raise TimeoutError("turn did not start")
+
+    watch = asyncio.create_task(watcher())
+    result = await send_call()
+    await watch
+    assert loop_ran.is_set()
+    assert result.text == "off-loop reply"
+
+
+@pytest.mark.asyncio
+async def test_vendor_send_yields_the_event_loop(
+    stores: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    save_settings(
+        ModelSide.B,
+        _settings(model="agent", harness="vendor", cwd=str(tmp_path)),
+        store=stores["settings"],
+    )
+    await _assert_turn_yields_the_loop(
+        monkeypatch,
+        "run_vendor_turn",
+        lambda: send_to_b(
+            WorkingArtifact(side=ModelSide.A, text="left panel"),
+            "go",
+            ComposeMode.APPEND,
+            settings_store=stores["settings"],
+            history_store=stores["history"],
+            artifact_store=stores["artifacts"],
+            session_store=stores["session"],
+        ),
+    )
+
+
+@pytest.mark.asyncio
+async def test_harness_send_yields_the_event_loop(
+    stores: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    save_settings(
+        ModelSide.A,
+        _settings(model="gpt-test", harness="built_in", cwd=str(tmp_path)),
+        store=stores["settings"],
+    )
+    await _assert_turn_yields_the_loop(
+        monkeypatch,
+        "run_harness_turn",
+        lambda: send_to_a(
+            WorkingArtifact(side=ModelSide.B, text="right panel"),
+            "go",
+            ComposeMode.APPEND,
+            settings_store=stores["settings"],
+            history_store=stores["history"],
+            artifact_store=stores["artifacts"],
+            session_store=stores["session"],
+        ),
+    )
 
 
 def test_session_store_persists_across_reopen(tmp_path: Path) -> None:
