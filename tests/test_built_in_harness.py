@@ -12,6 +12,7 @@ from mediatrix.domain.coding_harness import CodingHarness
 from mediatrix.infrastructure import built_in_harness as harness_mod
 from mediatrix.infrastructure.built_in_harness import (
     harness_enabled,
+    locate_under_cwd,
     openai_tool_schemas,
     require_cwd_for_harness,
     resolve_under_cwd,
@@ -70,6 +71,67 @@ def test_resolve_under_cwd_blocks_escape(tmp_path: Path) -> None:
     assert str(inside).startswith(str(root.resolve()))
     with pytest.raises(PermissionError):
         resolve_under_cwd(str(root), "../outside.txt")
+
+
+def test_read_tools_follow_symlink_outside_cwd(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    outside_dir = tmp_path / "vault"
+    outside_dir.mkdir()
+    outside = outside_dir / "CURRENT_GAME_MECHANICS.md"
+    outside.write_text("secret-from-outside\n", encoding="utf-8")
+    link_file = root / "link.txt"
+    link_file.symlink_to(outside)
+    notes = root / "notes"
+    notes.symlink_to(outside_dir)
+
+    located = locate_under_cwd(str(root), "link.txt")
+    assert located.name == "link.txt"
+    assert located.is_symlink()
+    with pytest.raises(PermissionError):
+        resolve_under_cwd(str(root), "link.txt")
+    with pytest.raises(PermissionError):
+        resolve_under_cwd(str(root), "notes")
+
+    read = run_tool_call(
+        {"id": "1", "tool": "read_file", "args": {"path": "link.txt"}},
+        cwd=str(root),
+    )
+    assert read["ok"] is True
+    assert read["value"]["content"] == "secret-from-outside\n"
+    assert Path(read["value"]["path"]).resolve() == outside.resolve()
+
+    listed = run_tool_call(
+        {"id": "2", "tool": "list_dir", "args": {"path": "notes"}},
+        cwd=str(root),
+    )
+    assert listed["ok"] is True
+    assert "CURRENT_GAME_MECHANICS.md" in listed["value"]
+
+    nested = run_tool_call(
+        {
+            "id": "3",
+            "tool": "read_file",
+            "args": {"path": "notes/CURRENT_GAME_MECHANICS.md"},
+        },
+        cwd=str(root),
+    )
+    assert nested["ok"] is True
+    assert nested["value"]["content"] == "secret-from-outside\n"
+
+    searched = run_tool_call(
+        {
+            "id": "4",
+            "tool": "search",
+            "args": {"path": "notes", "query": "secret-from-outside"},
+        },
+        cwd=str(root),
+    )
+    assert searched["ok"] is True
+    assert "secret-from-outside" in searched["value"]["matches"]
+
+    with pytest.raises(PermissionError):
+        locate_under_cwd(str(root), "../outside.txt")
 
 
 def test_run_tool_call_list_read_write_mkdir(tmp_path: Path) -> None:

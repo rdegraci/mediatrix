@@ -121,7 +121,7 @@ Each side also has:
 - **Write Files** — when checked, Built-In may use `write_file`, `mkdir`, and `str_replace` under cwd. Defaults: LLM A → off; LLM B → on.
 - **Run Commands** — when checked, Built-In may use allowlisted `run_command` under cwd (pytest, ruff, mypy, pyright, tsc, make, `python -m …`, and limited `npm`/`npx`). Defaults: LLM A → off; LLM B → on.
 
-Built-In tools: `echo`, `list_dir`, `read_file` (optional line `offset`/`limit`), `search` (rg then grep); plus `write_file`, `mkdir`, and `str_replace` when Write Files is on; plus `run_command` when Run Commands is on. Prefer `str_replace` for edits and `write_file` for new files. Tool chatter goes to Raw stream / session logs; the working panel gets the final reply only.
+Built-In tools: `echo`, `list_dir`, `read_file` (optional line `offset`/`limit`), `search` (rg then grep); plus `write_file`, `mkdir`, and `str_replace` when Write Files is on; plus `run_command` when Run Commands is on. Prefer `str_replace` for edits and `write_file` for new files. `read_file` / `list_dir` / `search` follow symlinks even when the target is outside cwd; write tools still require the resolved path to stay inside cwd. Tool chatter goes to Raw stream / session logs; the working panel gets the final reply only.
 
 ## Model providers
 

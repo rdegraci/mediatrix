@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -157,7 +158,9 @@ def harness_system_note(
         parts = [
             "Harness: Built-In coding harness is enabled. "
             f"Available tools: {tools}. "
-            f"Filesystem tools are limited to cwd {cwd}."
+            f"Filesystem tools are limited to cwd {cwd}. "
+            "read_file, list_dir, and search follow symlinks even when the "
+            "target is outside cwd; write tools do not."
         ]
         if write_files:
             parts.append("Write tools are enabled.")
@@ -176,13 +179,39 @@ def harness_system_note(
     )
 
 
-def resolve_under_cwd(cwd: str, path: str) -> Path:
-    """Resolve ``path`` under ``cwd``; reject escapes outside the sandbox."""
-    root = Path(cwd).expanduser().resolve(strict=False)
+def _cwd_root(cwd: str) -> Path:
+    return Path(cwd).expanduser().resolve(strict=False)
+
+
+def locate_under_cwd(cwd: str, path: str) -> Path:
+    """Locate ``path`` under ``cwd`` without requiring symlink targets stay inside.
+
+    Lexical ``..`` escapes and absolute paths outside cwd are still rejected.
+    The returned path may be a symlink whose target is outside cwd.
+    """
+    root = _cwd_root(cwd)
     candidate = Path(path).expanduser()
     if not candidate.is_absolute():
         candidate = root / candidate
-    resolved = candidate.resolve(strict=False)
+    normalized = Path(os.path.normpath(str(candidate)))
+    try:
+        normalized.relative_to(root)
+    except ValueError as exc:
+        raise PermissionError(
+            f"Path {path!r} is outside harness cwd {cwd}"
+        ) from exc
+    return normalized
+
+
+def resolve_for_read(cwd: str, path: str) -> Path:
+    """Locate under cwd, then follow symlinks (target may be outside cwd)."""
+    return locate_under_cwd(cwd, path).resolve(strict=False)
+
+
+def resolve_under_cwd(cwd: str, path: str) -> Path:
+    """Resolve ``path`` under ``cwd``; reject escapes outside the sandbox."""
+    root = _cwd_root(cwd)
+    resolved = resolve_for_read(cwd, path)
     try:
         resolved.relative_to(root)
     except ValueError as exc:
@@ -280,11 +309,18 @@ def _tool_description(name: str) -> str:
     return {
         "echo": "Echo text back unchanged.",
         "read_file": (
-            "Read a UTF-8 text file under cwd. Optional offset/limit "
+            "Read a UTF-8 text file under cwd (follows symlinks, including "
+            "targets outside cwd). Optional offset/limit "
             "(1-based line numbers) return a window with metadata."
         ),
-        "list_dir": "List directory entries under cwd.",
-        "search": "Search file contents under cwd using ripgrep or grep.",
+        "list_dir": (
+            "List directory entries under cwd (follows symlinks, including "
+            "targets outside cwd)."
+        ),
+        "search": (
+            "Search file contents under cwd using ripgrep or grep "
+            "(follows symlinks, including targets outside cwd)."
+        ),
         "write_file": (
             "Create or overwrite a UTF-8 text file under cwd. "
             "Prefer str_replace for edits to existing files."
@@ -334,7 +370,7 @@ def _dispatch(name: str, args: dict[str, str], *, cwd: str) -> Any:
     if name == "read_file":
         return _read_file(cwd=cwd, args=args)
     if name == "list_dir":
-        path = resolve_under_cwd(cwd, args["path"])
+        path = resolve_for_read(cwd, args["path"])
         return sorted(entry.name for entry in path.iterdir())
     if name == "search":
         return _search(cwd=cwd, path=args["path"], query=args["query"])
@@ -364,7 +400,8 @@ def _dispatch(name: str, args: dict[str, str], *, cwd: str) -> Any:
 
 
 def _read_file(*, cwd: str, args: dict[str, str]) -> dict[str, Any]:
-    path = resolve_under_cwd(cwd, args["path"])
+    # Follow symlinks for the open; target may lie outside cwd.
+    path = resolve_for_read(cwd, args["path"])
     text = path.read_text(encoding="utf-8")
     lines = text.splitlines(keepends=True)
     total_lines = len(lines)
@@ -581,7 +618,7 @@ def _parse_bool_flag(raw: str, field: str) -> bool:
 
 
 def _search(*, cwd: str, path: str, query: str) -> dict[str, Any]:
-    root = resolve_under_cwd(cwd, path or ".")
+    root = resolve_for_read(cwd, path or ".")
     if not root.exists():
         raise FileNotFoundError(f"Search root does not exist: {root}")
     backend = _select_search_backend()
