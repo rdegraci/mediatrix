@@ -52,7 +52,13 @@ class ArtifactPanelA:
     def source_for_opposite_send(self) -> WorkingArtifact:
         return self._artifact.for_opposite_send()
 
-    def render(self, artifact_text: str | None = None, *, session_store: SessionStore | None = None) -> str:
+    def render(
+        self,
+        artifact_text: str | None = None,
+        *,
+        session_store: SessionStore | None = None,
+        model: str = "",
+    ) -> str:
         status = self.status
         if artifact_text is not None:
             text = artifact_text
@@ -62,13 +68,14 @@ class ArtifactPanelA:
             text = self.current_text
         indicator = GeneratingIndicator(self.side, status=status).render()
         last_sent = LastSentLabel(self.side, store=session_store).render()
-        message = DirectMessageBox(self.side).render()
+        title = escape(self.side.heading(model))
+        message = DirectMessageBox(self.side, model=model).render()
         history = HistoryModal(self.side).render()
         return f"""
 <section class="artifact-panel" data-side="a">
   <div class="d-flex justify-content-between align-items-center mb-2">
     <div class="d-flex align-items-center gap-2">
-      <label class="form-label mb-0" for="artifact-a">LLM A</label>
+      <label class="form-label mb-0" for="artifact-a">{title}</label>
       {indicator}
     </div>
     <button type="button" class="btn btn-sm btn-outline-secondary"

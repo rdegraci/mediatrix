@@ -52,6 +52,7 @@ class SettingsPage:
             session_reset_side=session_reset_side,
             error=error,
             error_side=error_side,
+            side_settings={"a": a_settings, "b": b_settings},
         )
         return (
             "<!DOCTYPE html>\n"
@@ -81,12 +82,19 @@ class SettingsPage:
         )
 
 
-def _side_title(side_key: str | None) -> str:
-    if side_key == "a":
-        return "LLM A"
-    if side_key == "b":
-        return "LLM B"
-    return "Settings"
+def _side_title(
+    side_key: str | None,
+    side_settings: Mapping[str, Mapping[str, object]] | None = None,
+) -> str:
+    if side_key not in {"a", "b"}:
+        return "Settings"
+    side = ModelSide.from_value(side_key)
+    model = ""
+    if side_settings is not None:
+        payload = side_settings.get(side_key) or {}
+        raw = payload.get("model") if isinstance(payload, Mapping) else ""
+        model = raw if isinstance(raw, str) else ""
+    return side.heading(model)
 
 
 def _render_notices(
@@ -96,29 +104,36 @@ def _render_notices(
     session_reset_side: str | None = None,
     error: str | None,
     error_side: str | None,
+    side_settings: Mapping[str, Mapping[str, object]] | None = None,
 ) -> str:
     blocks: list[str] = []
     if error:
-        label = _side_title(error_side) if error_side in {"a", "b"} else "settings"
+        label = (
+            _side_title(error_side, side_settings)
+            if error_side in {"a", "b"}
+            else "settings"
+        )
         blocks.append(
             '    <div class="alert alert-danger" role="alert">'
-            f"Could not save {label}: {escape(error)}</div>\n"
+            f"Could not save {escape(label)}: {escape(error)}</div>\n"
         )
     if saved_side in {"a", "b"}:
         blocks.append(
             '    <div class="alert alert-success" role="alert">'
-            f"Saved {_side_title(saved_side)}.</div>\n"
+            f"Saved {escape(_side_title(saved_side, side_settings))}.</div>\n"
         )
     if session_reset_side in {"a", "b"}:
         blocks.append(
             '    <div class="alert alert-info" role="alert">'
-            f"Started a new session for {_side_title(session_reset_side)} "
+            f"Started a new session for "
+            f"{escape(_side_title(session_reset_side, side_settings))} "
             "(history and vendor continuity cleared).</div>\n"
         )
     if reset_side in {"a", "b"}:
         blocks.append(
             '    <div class="alert alert-warning" role="alert">'
-            f"Reset {_side_title(reset_side)} to defaults.</div>\n"
+            f"Reset {escape(_side_title(reset_side, side_settings))} "
+            "to defaults.</div>\n"
         )
     return "".join(blocks)
 
@@ -155,7 +170,7 @@ def _harness_options(selected: object) -> str:
 
 def _render_side_form(side: ModelSide, settings: Mapping[str, Any]) -> str:
     side_key = side.value
-    title = "LLM A" if side is ModelSide.A else "LLM B"
+    title = side.heading(str(settings.get("model") or ""))
     params = settings.get("generation_parameters", {})
     response_display = str(
         settings.get("response_display", "final_result_only")

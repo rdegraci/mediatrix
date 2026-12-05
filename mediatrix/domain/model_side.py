@@ -30,3 +30,11 @@ class ModelSide(str, Enum):
     def opposite(self) -> ModelSide:
         """Return the other primary side (A ↔ B)."""
         return ModelSide.B if self is ModelSide.A else ModelSide.A
+
+    def heading(self, model: object = "") -> str:
+        """Side title, with the configured model when one is set."""
+        base = "LLM A" if self is ModelSide.A else "LLM B"
+        text = model.strip() if isinstance(model, str) else ""
+        if not text:
+            return base
+        return f"{base}:{text}"

@@ -78,7 +78,11 @@ def create_app(
 
     @app.get("/", response_class=HTMLResponse)
     def get_workspace() -> HTMLResponse:
-        return HTMLResponse(WorkspacePage(artifact_store=artifact_store, session_store=session_store).render())
+        return HTMLResponse(WorkspacePage(
+            artifact_store=artifact_store,
+            session_store=session_store,
+            settings_store=settings_store,
+        ).render())
 
     def _settings_snapshot() -> dict[str, dict[str, Any]]:
         return {

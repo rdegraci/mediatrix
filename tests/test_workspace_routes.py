@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from mediatrix.application._settings_support import configure_settings_store
+from mediatrix.application.save_settings import save_settings
 from mediatrix.application._workspace_support import (
     configure_artifact_store,
     configure_history_store,
@@ -370,3 +371,20 @@ def test_browser_smoke_only_send_hits_model(
     # Generating indicator shows during Send; panel text only after success.
     assert "setGenerating" in app_js
     assert "spinner-border" in html
+
+
+def test_workspace_titles_include_configured_model(tmp_path: Path) -> None:
+    app = create_app(data_root=tmp_path / "data")
+    save_settings(ModelSide.A, _settings(model="agent:composer-2"))
+    save_settings(ModelSide.B, _settings(model="claude:sonnet"))
+    with TestClient(app) as client:
+        page = client.get("/")
+        settings = client.get("/settings")
+    assert page.status_code == 200
+    assert "LLM A:agent:composer-2" in page.text
+    assert "LLM B:claude:sonnet" in page.text
+    assert "Message to LLM A:agent:composer-2" in page.text
+    assert "Message for LLM B:claude:sonnet" in page.text
+    assert settings.status_code == 200
+    assert "LLM A:agent:composer-2" in settings.text
+    assert "LLM B:claude:sonnet" in settings.text

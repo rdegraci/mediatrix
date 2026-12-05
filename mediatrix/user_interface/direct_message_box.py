@@ -10,12 +10,13 @@ from mediatrix.domain.model_side import ModelSide
 class DirectMessageBox:
     """Small compose field + Send for messaging one side directly."""
 
-    def __init__(self, side: ModelSide | str) -> None:
+    def __init__(self, side: ModelSide | str, *, model: str = "") -> None:
         self.side = ModelSide.from_value(side)
+        self.model = model
 
     def render(self) -> str:
         side = self.side.value
-        title = "LLM A" if self.side is ModelSide.A else "LLM B"
+        title = self.side.heading(self.model)
         return f"""
   <div class="direct-message mt-2" data-direct-message="{escape(side)}">
     <label class="form-label" for="message-{escape(side)}">Message to {escape(title)}</label>
