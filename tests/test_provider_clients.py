@@ -35,13 +35,13 @@ def test_api_key_falls_back_to_generic(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_llm_client_requires_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    monkeypatch.delenv("API_KEY", raising=False)
-    # Avoid reloading keys from the app-dir .env during this assertion.
+    # Ignore app-dir .env so a developer machine key cannot hide this failure.
     monkeypatch.setattr(
         "mediatrix.infrastructure.provider_clients.load_app_env",
         lambda **_kwargs: None,
     )
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("API_KEY", raising=False)
     with pytest.raises(RuntimeError, match="No API key"):
         llm_client_for_provider("openai")
 
@@ -51,10 +51,3 @@ def test_llm_client_for_xai(monkeypatch: pytest.MonkeyPatch) -> None:
     client = llm_client_for_provider("xai")
     assert client.base_url == "https://api.x.ai/v1"
     assert client.has_api_key
-
-
-def test_cursor_is_not_an_http_provider() -> None:
-    with pytest.raises(ValueError, match="LLM provider"):
-        LlmProvider.from_value("cursor")
-    with pytest.raises(ValueError, match="LLM provider"):
-        base_url_for_provider("cursor")

@@ -20,7 +20,11 @@ from mediatrix.domain.capability_flags import (
     SOURCE_CODE_ACCESS_REMINDER,
     CapabilityFlags,
 )
-from mediatrix.domain.model_role import ModelRole, ResponseDisplayPreference
+from mediatrix.domain.model_role import (
+    ModelRole,
+    ResponseDisplayPreference,
+    parse_generation_parameters,
+)
 from mediatrix.domain.model_side import ModelSide
 from mediatrix.infrastructure.settings_store import SettingsStore
 from mediatrix.user_interface.settings_page import SettingsPage
@@ -151,6 +155,28 @@ def test_model_role_and_capability_validation() -> None:
     with pytest.raises(ValueError, match="role label must not be empty"):
         ModelRole(label="  ", description="", system_prompt="")
 
+    with pytest.raises(ValueError, match="role label must be a string"):
+        ModelRole.from_mapping({"role_label": None})
+
+    with pytest.raises(ValueError, match="role label must be a string"):
+        ModelRole.from_mapping({"label": 12})
+
+    with pytest.raises(ValueError, match="role description must be a string"):
+        ModelRole.from_mapping({"role_label": "Ok", "description": True})
+
+    with pytest.raises(ValueError, match="system prompt must be a string"):
+        ModelRole.from_mapping({"role_label": "Ok", "standing_prompt": ["x"]})
+
+    omitted = ModelRole.from_mapping({"role_label": "Only Label"})
+    assert omitted.description == ""
+    assert omitted.system_prompt == ""
+
+    via_aliases = ModelRole.from_mapping(
+        {"label": "Alias Role", "standing_prompt": "Brief them."}
+    )
+    assert via_aliases.label == "Alias Role"
+    assert via_aliases.system_prompt == "Brief them."
+
     with pytest.raises(ValueError, match="has_source_code_access must be a boolean"):
         CapabilityFlags.from_mapping({"has_source_code_access": "yes"})
 
@@ -195,6 +221,153 @@ def test_model_role_and_capability_validation() -> None:
     )
     assert kept_built_in["provider"] == "openai"
     assert kept_built_in["harness"] == "built_in"
+
+
+def test_save_rejects_fractional_max_tokens_leaves_prior_unchanged(
+    tmp_path: Path,
+) -> None:
+    """Non-integral max_tokens must fail before persist; reopen keeps prior value."""
+    db_path = tmp_path / "settings.sqlite3"
+    first = SettingsStore(db_path)
+    prior = _full_settings(
+        generation_parameters={"temperature": 0.5, "max_tokens": 2048, "top_p": 1.0},
+    )
+    save_settings(ModelSide.A, prior, store=first)
+    first.close()
+
+    second = SettingsStore(db_path)
+    invalid = _full_settings(
+        generation_parameters={"temperature": 0.5, "max_tokens": 12.5, "top_p": 1.0},
+    )
+    with pytest.raises(ValueError, match="max_tokens must be a positive integer"):
+        save_settings(ModelSide.A, invalid, store=second)
+    second.close()
+
+    reopened = SettingsStore(db_path)
+    loaded = load_settings(ModelSide.A, store=reopened)
+    assert loaded["generation_parameters"]["max_tokens"] == 2048
+    reopened.close()
+
+
+def test_save_rejects_non_finite_generation_values_leaves_prior_unchanged(
+    tmp_path: Path,
+) -> None:
+    """NaN/infinity must fail before persist; reopen keeps prior generation params."""
+    db_path = tmp_path / "settings.sqlite3"
+    first = SettingsStore(db_path)
+    prior = _full_settings(
+        generation_parameters={
+            "temperature": 0.5,
+            "max_tokens": 2048,
+            "top_p": 0.9,
+            "frequency_penalty": 0.1,
+        },
+    )
+    save_settings(ModelSide.A, prior, store=first)
+    first.close()
+
+    nan = float("nan")
+    pos_inf = float("inf")
+    neg_inf = float("-inf")
+
+    with pytest.raises(ValueError, match="temperature must be a finite number"):
+        parse_generation_parameters({"temperature": nan})
+    with pytest.raises(ValueError, match="top_p must be a finite number"):
+        parse_generation_parameters({"top_p": nan})
+    with pytest.raises(ValueError, match="frequency_penalty.*finite"):
+        parse_generation_parameters({"frequency_penalty": nan})
+    with pytest.raises(ValueError, match="presence_penalty.*finite"):
+        parse_generation_parameters({"presence_penalty": pos_inf})
+    with pytest.raises(ValueError, match="seed.*finite"):
+        parse_generation_parameters({"seed": neg_inf})
+
+    second = SettingsStore(db_path)
+    invalid_cases: list[dict[str, object]] = [
+        _full_settings(generation_parameters={"temperature": nan, "max_tokens": 100}),
+        _full_settings(generation_parameters={"top_p": nan, "temperature": 0.5}),
+        _full_settings(
+            generation_parameters={
+                "temperature": 0.5,
+                "frequency_penalty": nan,
+            }
+        ),
+        _full_settings(
+            generation_parameters={
+                "temperature": 0.5,
+                "presence_penalty": pos_inf,
+            }
+        ),
+    ]
+    for payload in invalid_cases:
+        with pytest.raises(ValueError, match="finite"):
+            save_settings(ModelSide.A, payload, store=second)
+    second.close()
+
+    reopened = SettingsStore(db_path)
+    loaded = load_settings(ModelSide.A, store=reopened)
+    assert loaded["generation_parameters"] == {
+        "temperature": 0.5,
+        "max_tokens": 2048,
+        "top_p": 0.9,
+        "frequency_penalty": 0.1,
+    }
+    reopened.close()
+
+
+def test_save_rejects_non_string_role_fields_without_mutating_store(
+    store: SettingsStore,
+) -> None:
+    """Invalid role fields must fail before persistence and leave prior settings."""
+    prior = _full_settings(
+        role_label="Keep Me",
+        description="Prior description",
+        system_prompt="Prior briefing",
+        model="prior-model",
+    )
+    save_settings(ModelSide.A, prior, store=store)
+    before = dict(load_settings(ModelSide.A, store=store))
+
+    invalid_cases: list[dict[str, object]] = [
+        _full_settings(role_label=None),
+        _full_settings(description=42),
+        _full_settings(system_prompt={"nested": True}),
+    ]
+    alias_null_label = _full_settings()
+    del alias_null_label["role_label"]
+    alias_null_label["label"] = None
+    invalid_cases.append(alias_null_label)
+
+    alias_bad_prompt = _full_settings()
+    del alias_bad_prompt["system_prompt"]
+    alias_bad_prompt["standing_prompt"] = 3.14
+    invalid_cases.append(alias_bad_prompt)
+
+    for payload in invalid_cases:
+        with pytest.raises(ValueError, match="must be a string"):
+            save_settings(ModelSide.A, payload, store=store)
+        assert dict(load_settings(ModelSide.A, store=store)) == before
+
+    omitted_optionals = {
+        "role_label": "Minimal Role",
+        "model": "minimal-model",
+        "provider": "openai",
+        "cwd": "",
+        "harness": "none",
+        "generation_parameters": {"temperature": 0.7, "max_tokens": 100, "top_p": 1.0},
+        "capability_flags": {
+            "has_source_code_access": False,
+            "can_use_tools": False,
+        },
+        "response_display": ResponseDisplayPreference.FINAL_RESULT_ONLY.value,
+    }
+    normalized = normalize_side_settings(omitted_optionals)
+    assert normalized["description"] == ""
+    assert normalized["system_prompt"] == ""
+    save_settings(ModelSide.A, omitted_optionals, store=store)
+    loaded = load_settings(ModelSide.A, store=store)
+    assert loaded["role_label"] == "Minimal Role"
+    assert loaded["description"] == ""
+    assert loaded["system_prompt"] == ""
 
 
 def test_capability_flags_provide_reminders_but_grant_none() -> None:

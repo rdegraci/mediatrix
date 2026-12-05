@@ -102,8 +102,10 @@ def test_lifecycle_mocked(tmp_path, monkeypatch):
     plist = tmp_path / "daemon.plist"
     plist.write_text("stub", encoding="utf-8")
     monkeypatch.setattr(daemon, "default_plist_path", lambda: plist)
+    calls: list[list[str]] = []
 
     def fake_launchctl(args):
+        calls.append(list(args))
         result = MagicMock()
         result.returncode = 0
         result.stderr = ""
@@ -112,11 +114,46 @@ def test_lifecycle_mocked(tmp_path, monkeypatch):
 
     monkeypatch.setattr(daemon, "_launchctl", fake_launchctl)
     daemon.start()
+    assert calls[0][:2] == ["kickstart", "-k"]
     daemon.stop()
+    assert calls[-1][0] == "bootout"
     assert daemon.status() == "loaded service"
+    before = len(calls)
     daemon.restart()
+    # restart must be a single kickstart -k, not stop+start.
+    assert calls[before:] == [["kickstart", "-k", f"gui/{daemon._uid()}/{daemon.LABEL}"]]
     daemon.uninstall()
     assert not plist.exists()
+
+
+def test_restart_falls_back_to_start_when_unloaded(tmp_path, monkeypatch):
+    monkeypatch.setattr(daemon.sys, "platform", "darwin")
+    plist = tmp_path / "daemon.plist"
+    plist.write_text("stub", encoding="utf-8")
+    monkeypatch.setattr(daemon, "default_plist_path", lambda: plist)
+    calls: list[list[str]] = []
+    bootstrapped = {"ok": False}
+
+    def fake_launchctl(args):
+        calls.append(list(args))
+        result = MagicMock()
+        result.stderr = "No such process"
+        result.stdout = ""
+        if args[:1] == ["bootstrap"]:
+            bootstrapped["ok"] = True
+            result.returncode = 0
+        elif args[:2] == ["kickstart", "-k"]:
+            # Fail until bootstrap has loaded the job.
+            result.returncode = 0 if bootstrapped["ok"] else 1
+        else:
+            result.returncode = 0
+        return result
+
+    monkeypatch.setattr(daemon, "_launchctl", fake_launchctl)
+    daemon.restart()
+    assert calls[0][:2] == ["kickstart", "-k"]
+    assert any(c[:1] == ["bootstrap"] for c in calls)
+    assert bootstrapped["ok"] is True
 
 
 def test_cli_daemon_lifecycle_commands(tmp_path, monkeypatch, capsys):

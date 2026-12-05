@@ -49,8 +49,17 @@ def test_sends_restore_and_failed_generation(tmp_path):
         return stream_events_from_text_chunks(["final-", str(len(requests))])
 
     with TestClient(create_app(data_root=tmp_path, stream_caller=model)) as client:
+        defaults = client.get("/api/settings").json()
         for side in ("a", "b"):
-            assert client.put(f"/api/artifacts/{side}", json={"text": side, "revision": 2}).status_code == 200
+            seeded = {
+                **defaults[side],
+                "model": f"merge-model-{side}",
+            }
+            assert client.put("/api/settings", json={side: seeded}).status_code == 200
+            assert client.put(
+                f"/api/artifacts/{side}",
+                json={"text": side, "revision": 2},
+            ).status_code == 200
         assert not requests
         submission = {"source_text": "edited A", "instruction": "review", "compose_mode": "prepend"}
         sent = client.post("/api/send/b", json=submission)

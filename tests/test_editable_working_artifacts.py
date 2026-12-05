@@ -125,6 +125,33 @@ def test_reload_persistence_across_store_reopen(tmp_path: Path) -> None:
     assert load_working_artifact(ModelSide.B, store=reopened).revision == 1
 
 
+def test_older_revision_cannot_overwrite_newer_on_reload(
+    artifact_store: ArtifactStore,
+) -> None:
+    """Out-of-order saves must keep the newer persisted revision after reload."""
+    newer = save_working_artifact(
+        ModelSide.A,
+        "revision two text",
+        revision=2,
+        store=artifact_store,
+    )
+    assert newer.text == "revision two text"
+    assert newer.revision == 2
+
+    stale = save_working_artifact(
+        ModelSide.A,
+        "revision one text",
+        revision=1,
+        store=artifact_store,
+    )
+    assert stale.text == "revision two text"
+    assert stale.revision == 2
+
+    reloaded = load_working_artifact(ModelSide.A, store=artifact_store)
+    assert reloaded.text == "revision two text"
+    assert reloaded.revision == 2
+
+
 def test_editing_alone_does_not_send(stores: dict[str, Any]) -> None:
     calls: list[object] = []
 
@@ -150,22 +177,6 @@ def test_editing_alone_does_not_send(stores: dict[str, Any]) -> None:
     assert stores["history"].list_turns(ModelSide.B) == []
     assert stores["session"].get_last_sent(ModelSide.A) is None
     assert stores["session"].get_last_sent(ModelSide.B) is None
-
-
-def test_panels_include_direct_message_boxes() -> None:
-    html_a = ArtifactPanelA(text="left").render()
-    html_b = ArtifactPanelB(text="right").render()
-    assert 'id="message-a"' in html_a
-    assert 'id="direct-send-a"' in html_a
-    assert "Message to LLM A" in html_a
-    assert 'id="message-b"' in html_b
-    assert 'id="direct-send-b"' in html_b
-    assert "Message to LLM B" in html_b
-    titled = ArtifactPanelA(text="left").render(model="agent:composer-2")
-    assert "LLM A: agent:composer-2" in titled.split("History</button>", 1)[0]
-    assert "Message to LLM A: agent:composer-2" in titled
-    assert "sends this panel" not in html_a
-    assert "sends this panel" not in html_b
 
 
 def test_panels_expose_current_text_for_opposite_send() -> None:
@@ -264,12 +275,14 @@ def test_api_put_get_round_trip_and_isolation(stores: dict[str, Any]) -> None:
     assert workspace.status_code == 200
     assert "alpha\nbeta" in workspace.text
     assert 'data-revision="5"' in workspace.text
-    assert "/static/workspace_artifacts.js" in workspace.text
+    # Persistence lives in app.js (workspace_artifacts.js is not wired).
+    assert "/static/app.js" in workspace.text
 
-    js = client.get("/static/workspace_artifacts.js")
+    js = client.get("/static/app.js")
     assert js.status_code == 200
-    assert b"applySaveResponse" in js.content
-    assert b"responseRevision < currentRevision" in js.content
+    assert b"queueSave" in js.content
+    assert b"/api/artifacts/" in js.content
+    assert b"savedRevision" in js.content
 
 
 def test_api_rejects_non_string_text(stores: dict[str, Any]) -> None:

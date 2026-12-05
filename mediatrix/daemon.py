@@ -114,24 +114,66 @@ def uninstall() -> None:
 
 def start() -> None:
     require_macos()
-    result = _launchctl(["kickstart", "-k", f"{_domain()}/{LABEL}"])
-    if result.returncode != 0:
-        result = _launchctl(["start", LABEL])
-        if result.returncode != 0:
-            raise RuntimeError(result.stderr.strip() or "launchctl start failed")
+    target = f"{_domain()}/{LABEL}"
+    result = _launchctl(["kickstart", "-k", target])
+    if result.returncode == 0:
+        return
+    # Job may be unloaded after stop/bootout — bring the plist back.
+    plist = default_plist_path()
+    if not plist.is_file():
+        raise RuntimeError(
+            result.stderr.strip()
+            or "daemon not installed; run: mediatrix daemon install"
+        )
+    boot = _launchctl(["bootstrap", _domain(), str(plist)])
+    if boot.returncode != 0 and "already bootstrapped" not in (boot.stderr or ""):
+        loaded = _launchctl(["load", "-w", str(plist)])
+        if loaded.returncode != 0:
+            raise RuntimeError(
+                (boot.stderr or loaded.stderr or "").strip()
+                or "launchctl start failed"
+            )
+    kicked = _launchctl(["kickstart", "-k", target])
+    if kicked.returncode != 0:
+        legacy = _launchctl(["start", LABEL])
+        if legacy.returncode != 0:
+            raise RuntimeError(
+                (kicked.stderr or legacy.stderr or "").strip()
+                or "launchctl start failed"
+            )
 
 
 def stop() -> None:
+    """Unload the LaunchAgent so KeepAlive cannot immediately respawn it."""
     require_macos()
-    result = _launchctl(["kill", "SIGTERM", f"{_domain()}/{LABEL}"])
-    if result.returncode != 0:
-        result = _launchctl(["stop", LABEL])
-        if result.returncode != 0:
-            raise RuntimeError(result.stderr.strip() or "launchctl stop failed")
+    target = f"{_domain()}/{LABEL}"
+    result = _launchctl(["bootout", target])
+    if result.returncode == 0:
+        return
+    plist = default_plist_path()
+    unloaded = _launchctl(["unload", "-w", str(plist)])
+    if unloaded.returncode != 0:
+        # Last resort: signal the process (KeepAlive may bring it back).
+        killed = _launchctl(["kill", "SIGTERM", target])
+        if killed.returncode != 0:
+            raise RuntimeError(
+                (result.stderr or unloaded.stderr or killed.stderr or "").strip()
+                or "launchctl stop failed"
+            )
 
 
 def restart() -> None:
-    stop()
+    """Hard-restart the running job in one step.
+
+    Do not stop()+start(): the plist uses KeepAlive, so stop only schedules a
+    respawn and the following kickstart races launchd's throttle window.
+    """
+    require_macos()
+    target = f"{_domain()}/{LABEL}"
+    result = _launchctl(["kickstart", "-k", target])
+    if result.returncode == 0:
+        return
+    # Not loaded (for example after a real stop) — start loads then kicks.
     start()
 
 

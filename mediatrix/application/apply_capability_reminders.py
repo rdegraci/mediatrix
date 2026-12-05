@@ -46,7 +46,7 @@ def apply_capability_reminders(
     run_commands: bool = False,
     model: str = "",
 ) -> str:
-    """Append reminders for cwd/disk access and harness selection."""
+    """Append cwd/harness context plus standardized reminders for enabled flags."""
     if not isinstance(system_prompt, str):
         raise ValueError("system_prompt must be a string")
     if not isinstance(cwd, str):
@@ -57,11 +57,12 @@ def apply_capability_reminders(
         raise ValueError("run_commands must be a boolean")
     if not isinstance(model, str):
         raise ValueError("model must be a string")
-    # flags retained for callers; harness drives tool reminders.
-    if not isinstance(flags, (CapabilityFlags, dict)):
+    if isinstance(flags, CapabilityFlags):
+        resolved_flags = flags
+    elif isinstance(flags, dict):
+        resolved_flags = CapabilityFlags.from_mapping(flags)
+    else:
         raise ValueError("flags must be CapabilityFlags or a mapping")
-    if isinstance(flags, dict):
-        CapabilityFlags.from_mapping(flags)
 
     selected = CodingHarness.from_value(harness)
     cwd_text = cwd.strip()
@@ -82,6 +83,7 @@ def apply_capability_reminders(
         reminders.append(_vendor_reminder(cwd=cwd_text, model=model))
     else:
         reminders.append(NO_HARNESS_REMINDER)
+    reminders.extend(resolved_flags.reminder_texts())
     reminder_block = "\n".join(reminders)
     if not system_prompt.strip():
         return reminder_block

@@ -81,7 +81,9 @@ class GenerationStatus:
 
     def fail(self, message: str) -> None:
         with _lock:
+            # Do not promote a partial preview into the working panel.
             self.final_reply = None
+            self.answer_preview = ""
             self.error = message
             self.phase = GenerationPhase.FAILED
 

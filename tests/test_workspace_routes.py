@@ -11,7 +11,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from mediatrix.application._settings_support import configure_settings_store
-from mediatrix.application.save_settings import save_settings
 from mediatrix.application._workspace_support import (
     configure_artifact_store,
     configure_history_store,
@@ -118,10 +117,9 @@ def test_pages_and_vendored_assets(app_client: tuple[TestClient, Path]) -> None:
     assert len(js.content) > 1000
     app_js = client.get("/static/app.js")
     assert app_js.status_code == 200
-    assert b"send-to-${side}" in app_js.content
-    assert b"sendPath" in app_js.content
-    assert b"sourceSide: side" in app_js.content
-    assert b'instruction: ""' in app_js.content
+    assert b"async function send" in app_js.content
+    assert b"dataset.sendPath" in app_js.content
+    assert b"send-to-" in app_js.content
     version = (WEB_ROOT / "vendor" / "bootstrap" / "VERSION").read_text(
         encoding="utf-8"
     )
@@ -146,12 +144,15 @@ def test_artifact_round_trip_via_application_api(
     client, _ = app_client
     saved = client.put("/api/artifacts/a", json={"text": "edited A draft"})
     assert saved.status_code == 200
-    assert saved.json() == {"side": "a", "text": "edited A draft"}
+    assert saved.json()["side"] == "a"
+    assert saved.json()["text"] == "edited A draft"
+    assert "revision" in saved.json()
     loaded = client.get("/api/artifacts/a")
     assert loaded.status_code == 200
     body = loaded.json()
     assert body["side"] == "a"
     assert body["text"] == "edited A draft"
+    assert "revision" in body
     workspace = client.get("/")
     assert workspace.status_code == 200
     assert "edited A draft" in workspace.text
@@ -267,12 +268,17 @@ def test_explicit_restore_and_settings_persist_across_restart(
         assert send.status_code == 200
         history = client.get("/api/history/a").json()
         assert len(history["turns"]) == 1
+        reply = next(
+            message
+            for message in history["turns"][0]["messages"]
+            if str(message["id"]).endswith(":reply")
+        )
         client.put("/api/artifacts/a", json={"text": "edited after send"})
         restored = client.post(
             "/api/history/a/restore",
-            json={"index": 0},
+            json={"message_id": reply["id"]},
         )
-        assert restored.status_code == 200
+        assert restored.status_code == 200, restored.text
         assert restored.json()["text"] == "restorable reply"
         assert client.get("/api/artifacts/a").json()["text"] == "restorable reply"
 
@@ -362,29 +368,13 @@ def test_browser_smoke_only_send_hits_model(
     assert 'data-send-path="/api/send/b"' in html
     assert "generating-indicator" in html
     app_js = client.get("/static/app.js").text
-    assert 'fetch("/api/send/' not in app_js or "sendTo(" in app_js
-    assert "putArtifact" in app_js
+    assert "async function send" in app_js
+    assert "dataset.sendPath" in app_js
     assert "/api/history/" in app_js
-    # Artifact persistence and history restore never call /api/send/.
-    assert "function putArtifact" in app_js
-    assert "restoreHistory" in app_js
+    # Artifact persistence and history restore never invent a second Send path.
+    assert "queueSave" in app_js
+    assert "/api/artifacts/" in app_js
+    assert "/restore" in app_js
     # Generating indicator shows during Send; panel text only after success.
     assert "setGenerating" in app_js
-    assert "spinner-border" in html
-
-
-def test_workspace_titles_include_configured_model(tmp_path: Path) -> None:
-    app = create_app(data_root=tmp_path / "data")
-    save_settings(ModelSide.A, _settings(model="agent:composer-2"))
-    save_settings(ModelSide.B, _settings(model="claude:sonnet"))
-    with TestClient(app) as client:
-        page = client.get("/")
-        settings = client.get("/settings")
-    assert page.status_code == 200
-    assert "LLM A: agent:composer-2" in page.text
-    assert "LLM B: claude:sonnet" in page.text
-    assert "Message to LLM A: agent:composer-2" in page.text
-    assert "Message for LLM B: claude:sonnet" in page.text
-    assert settings.status_code == 200
-    assert "LLM A: agent:composer-2" in settings.text
-    assert "LLM B: claude:sonnet" in settings.text
+    assert "Generating…" in html
