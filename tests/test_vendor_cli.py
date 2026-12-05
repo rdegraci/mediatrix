@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -62,7 +63,7 @@ def test_resolve_vendor_binary_checks_local_bin(
     assert resolve_vendor_binary("agent") == str(agent.resolve())
 
 
-def test_run_agent_creates_chat_then_resumes(tmp_path: Path) -> None:
+def test_run_agent_starts_session(tmp_path: Path) -> None:
     calls: list[list[str]] = []
 
     def fake_which(name: str) -> str | None:
@@ -73,10 +74,7 @@ def test_run_agent_creates_chat_then_resumes(tmp_path: Path) -> None:
         completed = MagicMock()
         completed.returncode = 0
         completed.stderr = ""
-        if argv[1] == "create-chat":
-            completed.stdout = "chat-abc\n"
-        else:
-            completed.stdout = "hello from agent\n"
+        completed.stdout = "hello from agent\n"
         return completed
 
     result = run_vendor_cli(
@@ -88,17 +86,22 @@ def test_run_agent_creates_chat_then_resumes(tmp_path: Path) -> None:
         which=fake_which,
     )
     assert result.text == "hello from agent"
-    assert result.session_id == "chat-abc"
-    assert calls[0] == ["/usr/bin/agent", "create-chat"]
-    assert calls[1][0] == "/usr/bin/agent"
-    assert "-p" in calls[1]
-    assert "--resume" in calls[1]
-    assert "chat-abc" in calls[1]
-    assert "--model" in calls[1]
-    assert "composer-2" in calls[1]
-    assert "--workspace" in calls[1]
-    assert "--trust" in calls[1]
-    assert "--force" in calls[1]
+    assert len(calls) == 1
+    argv = calls[0]
+    assert argv[0] == "/usr/bin/agent"
+    assert "create-chat" not in argv
+    assert "--workspace" not in argv
+    assert "--trust" not in argv
+    assert "--force" not in argv
+    assert "--resume" not in argv
+    assert argv[argv.index("--output-format") + 1] == "plain"
+    assert argv[argv.index("--cwd") + 1] == str(tmp_path.resolve())
+    assert "--always-approve" in argv
+    assert argv[argv.index("--model") + 1] == "composer-2"
+    session_id = argv[argv.index("--session-id") + 1]
+    assert result.session_id == session_id
+    uuid.UUID(session_id)
+    assert argv[-1] == "do the thing"
 
 
 def test_run_agent_reuses_session(tmp_path: Path) -> None:
@@ -106,8 +109,12 @@ def test_run_agent_reuses_session(tmp_path: Path) -> None:
         return "/usr/bin/agent" if name == "agent" else None
 
     def fake_run(argv, **kwargs):
-        assert argv[1] != "create-chat"
-        assert "--resume" in argv and "existing" in argv
+        assert "create-chat" not in argv
+        assert "--session-id" not in argv
+        assert argv[argv.index("--resume") + 1] == "existing"
+        assert argv[argv.index("--output-format") + 1] == "plain"
+        assert "--cwd" in argv
+        assert "--always-approve" in argv
         completed = MagicMock()
         completed.returncode = 0
         completed.stdout = "continued\n"

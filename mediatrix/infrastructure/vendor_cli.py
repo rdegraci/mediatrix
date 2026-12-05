@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import subprocess
+import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -201,40 +202,24 @@ def _run_agent(
     runner: Runner,
     timeout: int,
 ) -> VendorCliResult:
-    active_session = session_id
-    if not active_session:
-        created = runner(
-            [resolved, "create-chat"],
-            check=False,
-            capture_output=True,
-            text=True,
-            cwd=cwd,
-            timeout=timeout,
-            shell=False,
-        )
-        if created.returncode != 0:
-            detail = (created.stderr or created.stdout or "").strip()
-            raise RuntimeError(
-                f"agent create-chat failed (exit {created.returncode}): {detail}"
-            )
-        active_session = (created.stdout or "").strip().splitlines()[-1].strip()
-        if not active_session:
-            raise RuntimeError("agent create-chat returned an empty chat id")
-
+    # This agent has no create-chat command. A new chat is a UUID
+    # (--session-id); a later Send resumes that id.
+    active_session = session_id or str(uuid.uuid4())
     argv = [
         resolved,
         "-p",
         "--output-format",
-        "text",
-        "--workspace",
+        "plain",
+        "--cwd",
         cwd,
-        "--trust",
-        "--force",
-        "--resume",
-        active_session,
+        "--always-approve",
     ]
     if spec.vendor_model:
         argv.extend(["--model", spec.vendor_model])
+    if session_id:
+        argv.extend(["--resume", active_session])
+    else:
+        argv.extend(["--session-id", active_session])
     argv.append(prompt)
     completed = runner(
         argv,
