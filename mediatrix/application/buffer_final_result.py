@@ -53,22 +53,29 @@ def buffer_final_result(
     if target_status is None and side is not None:
         target_status = get_generation_status(side)
 
-    for event in events:
-        normalized = normalize_stream_event(event)
-        buf.ingest(normalized)
+    try:
+        for event in events:
+            normalized = normalize_stream_event(event)
+            buf.ingest(normalized)
+            if target_status is not None and target_status.is_generating:
+                target_status.update_progress(
+                    answer_preview=buf.answer_preview,
+                    raw_events=tuple(
+                        _event_mapping(item) for item in buf.raw_events
+                    ),
+                )
+            if buf.is_failed:
+                if target_status is not None:
+                    target_status.fail(buf.error or "Stream failed.")
+                raise StreamBufferError(buf.error or "Stream failed.")
+            if buf.is_complete:
+                break
+    except Exception as exc:
+        # Iterator / transport failures must leave the target failed, not
+        # stuck generating with a partial preview still treated as live.
         if target_status is not None and target_status.is_generating:
-            target_status.update_progress(
-                answer_preview=buf.answer_preview,
-                raw_events=tuple(
-                    _event_mapping(item) for item in buf.raw_events
-                ),
-            )
-        if buf.is_failed:
-            if target_status is not None:
-                target_status.fail(buf.error or "Stream failed.")
-            raise StreamBufferError(buf.error or "Stream failed.")
-        if buf.is_complete:
-            break
+            target_status.fail(str(exc) or type(exc).__name__)
+        raise
 
     if not buf.is_complete:
         if target_status is not None:
