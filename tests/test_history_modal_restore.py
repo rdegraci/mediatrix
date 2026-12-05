@@ -210,6 +210,87 @@ def test_rejects_invalid_and_cross_side_selections(stores: dict[str, Any]) -> No
     assert history.count(ModelSide.B) == 1
 
 
+def test_message_ids_rejects_invalid_interior_and_skipped(
+    stores: dict[str, Any],
+) -> None:
+    """message_ids must exactly match an ordered contiguous same-side sequence."""
+    history: HistoryStore = stores["history"]
+    artifacts: ArtifactStore = stores["artifacts"]
+    first = history.append(_turn(ModelSide.A, "a1-sub", "a1-reply", minutes=0))
+    second = history.append(_turn(ModelSide.A, "a2-sub", "a2-reply", minutes=1))
+    other = history.append(_turn(ModelSide.B, "b-sub", "b-reply", minutes=2))
+    assert first.id is not None and second.id is not None and other.id is not None
+    artifacts.put(ModelSide.A, "keep-a-panel")
+    artifacts.put(ModelSide.B, "keep-b-panel")
+
+    a1_sub = history_message_id(first.id, "submission")
+    a1_reply = history_message_id(first.id, "reply")
+    a2_sub = history_message_id(second.id, "submission")
+    a2_reply = history_message_id(second.id, "reply")
+    b_reply = history_message_id(other.id, "reply")
+
+    with pytest.raises(ValueError, match="unknown history message id"):
+        restore_artifact_from_history(
+            ModelSide.A,
+            {
+                "side": "a",
+                "message_ids": [a1_sub, "999:reply", a1_reply],
+            },
+            history_store=history,
+            artifact_store=artifacts,
+        )
+    assert artifacts.get(ModelSide.A) == "keep-a-panel"
+
+    with pytest.raises(ValueError, match="unknown history message id"):
+        restore_artifact_from_history(
+            ModelSide.A,
+            {
+                "side": "a",
+                "message_ids": [a1_sub, b_reply, a1_reply],
+            },
+            history_store=history,
+            artifact_store=artifacts,
+        )
+    assert artifacts.get(ModelSide.A) == "keep-a-panel"
+
+    with pytest.raises(ValueError, match="ordered contiguous sequence"):
+        restore_artifact_from_history(
+            ModelSide.A,
+            {
+                "side": "a",
+                "message_ids": [a1_sub, a2_sub],
+            },
+            history_store=history,
+            artifact_store=artifacts,
+        )
+    assert artifacts.get(ModelSide.A) == "keep-a-panel"
+
+    # Skipping a1_reply between endpoints must not silently restore it.
+    with pytest.raises(ValueError, match="ordered contiguous sequence"):
+        restore_artifact_from_history(
+            ModelSide.A,
+            {
+                "side": "a",
+                "message_ids": [a1_sub, a2_reply],
+            },
+            history_store=history,
+            artifact_store=artifacts,
+        )
+    assert artifacts.get(ModelSide.A) == "keep-a-panel"
+    assert artifacts.get(ModelSide.B) == "keep-b-panel"
+    assert history.count(ModelSide.A) == 2
+    assert history.count(ModelSide.B) == 1
+
+    ok = restore_artifact_from_history(
+        ModelSide.A,
+        {"side": "a", "message_ids": [a1_sub, a1_reply, a2_sub]},
+        history_store=history,
+        artifact_store=artifacts,
+    )
+    assert ok.text == "a1-sub\n\na1-reply\n\na2-sub"
+    assert artifacts.get(ModelSide.A) == ok.text
+
+
 def test_restore_does_not_mutate_history_or_call_model(
     stores: dict[str, Any],
 ) -> None:
@@ -281,7 +362,7 @@ def test_history_modal_render_uses_stable_message_ids(
     assert f'data-history-message-id="{turn.id}:submission"' in html
     assert f'data-history-message-id="{turn.id}:reply"' in html
     assert "data-history-restore=\"b\"" in html
-    assert "overflow-auto" in html
+    assert "modal-dialog-scrollable" in html
 
 
 def test_history_api_load_and_restore(stores: dict[str, Any]) -> None:
