@@ -13,7 +13,11 @@ from mediatrix.application.apply_capability_reminders import (
     disk_cwd_reminder,
 )
 from mediatrix.application.compose_payload import compose_payload, compose_user_text
-from mediatrix.domain.capability_flags import CapabilityFlags
+from mediatrix.domain.capability_flags import (
+    CAN_USE_TOOLS_REMINDER,
+    SOURCE_CODE_ACCESS_REMINDER,
+    CapabilityFlags,
+)
 from mediatrix.infrastructure.built_in_harness import harness_system_note
 from mediatrix.domain.compose_mode import ComposeMode
 from mediatrix.domain.conversation_turn import ConversationTurn
@@ -142,6 +146,7 @@ def test_compose_payload_uses_target_settings_only() -> None:
 
 
 def test_compose_payload_includes_enabled_reminders_without_tools() -> None:
+    # Hold cwd/harness constant; only enabled flags should add their own reminders.
     target = _target_settings(
         cwd="/tmp/mediatrix-project",
         harness="built_in",
@@ -159,7 +164,70 @@ def test_compose_payload_includes_enabled_reminders_without_tools() -> None:
     system = prepared.messages[0]["content"]
     assert disk_cwd_reminder("/tmp/mediatrix-project") in system
     assert harness_system_note(cwd="/tmp/mediatrix-project") in system
+    assert SOURCE_CODE_ACCESS_REMINDER in system
+    assert CAN_USE_TOOLS_REMINDER in system
     assert prepared.messages[-1]["content"] == "go\n\nartifact"
+
+
+def test_compose_payload_each_flag_adds_only_its_own_reminder() -> None:
+    """With cwd/harness fixed, each enabled flag adds only its standardized text."""
+    fixed_cwd = ""
+    fixed_harness = "none"
+    base = _target_settings(cwd=fixed_cwd, harness=fixed_harness)
+
+    neither = compose_payload(
+        "artifact",
+        "go",
+        ComposeMode.APPEND,
+        target_settings={
+            **base,
+            "capability_flags": {
+                "has_source_code_access": False,
+                "can_use_tools": False,
+            },
+        },
+    )
+    neither_system = neither.messages[0]["content"]
+    assert NO_DISK_ACCESS_REMINDER in neither_system
+    assert NO_HARNESS_REMINDER in neither_system
+    assert SOURCE_CODE_ACCESS_REMINDER not in neither_system
+    assert CAN_USE_TOOLS_REMINDER not in neither_system
+
+    source_only = compose_payload(
+        "artifact",
+        "go",
+        ComposeMode.APPEND,
+        target_settings={
+            **base,
+            "capability_flags": {
+                "has_source_code_access": True,
+                "can_use_tools": False,
+            },
+        },
+    )
+    source_system = source_only.messages[0]["content"]
+    assert SOURCE_CODE_ACCESS_REMINDER in source_system
+    assert CAN_USE_TOOLS_REMINDER not in source_system
+    assert NO_DISK_ACCESS_REMINDER in source_system
+    assert NO_HARNESS_REMINDER in source_system
+
+    tools_only = compose_payload(
+        "artifact",
+        "go",
+        ComposeMode.APPEND,
+        target_settings={
+            **base,
+            "capability_flags": {
+                "has_source_code_access": False,
+                "can_use_tools": True,
+            },
+        },
+    )
+    tools_system = tools_only.messages[0]["content"]
+    assert CAN_USE_TOOLS_REMINDER in tools_system
+    assert SOURCE_CODE_ACCESS_REMINDER not in tools_system
+    assert NO_DISK_ACCESS_REMINDER in tools_system
+    assert NO_HARNESS_REMINDER in tools_system
 
 
 def test_compose_payload_omits_disabled_reminders() -> None:
@@ -180,6 +248,8 @@ def test_compose_payload_omits_disabled_reminders() -> None:
     system = prepared.messages[0]["content"]
     assert NO_DISK_ACCESS_REMINDER in system
     assert NO_HARNESS_REMINDER in system
+    assert SOURCE_CODE_ACCESS_REMINDER not in system
+    assert CAN_USE_TOOLS_REMINDER not in system
     assert "may read files under cwd" not in system
 
 
@@ -188,6 +258,8 @@ def test_apply_capability_reminders_inclusion_and_omission() -> None:
     none = apply_capability_reminders(base, CapabilityFlags())
     assert NO_DISK_ACCESS_REMINDER in none
     assert NO_HARNESS_REMINDER in none
+    assert SOURCE_CODE_ACCESS_REMINDER not in none
+    assert CAN_USE_TOOLS_REMINDER not in none
 
     with_cwd = apply_capability_reminders(
         base,
@@ -197,6 +269,8 @@ def test_apply_capability_reminders_inclusion_and_omission() -> None:
     )
     assert disk_cwd_reminder("/repo") in with_cwd
     assert NO_HARNESS_REMINDER in with_cwd
+    assert SOURCE_CODE_ACCESS_REMINDER in with_cwd
+    assert CAN_USE_TOOLS_REMINDER not in with_cwd
 
     both = apply_capability_reminders(
         base,
@@ -206,6 +280,8 @@ def test_apply_capability_reminders_inclusion_and_omission() -> None:
     )
     assert disk_cwd_reminder("/repo") in both
     assert harness_system_note(cwd="/repo") in both
+    assert SOURCE_CODE_ACCESS_REMINDER in both
+    assert CAN_USE_TOOLS_REMINDER in both
 
     reminders_only = apply_capability_reminders(
         "   ",
@@ -215,6 +291,37 @@ def test_apply_capability_reminders_inclusion_and_omission() -> None:
     )
     assert NO_DISK_ACCESS_REMINDER in reminders_only
     assert NO_HARNESS_REMINDER in reminders_only
+    assert SOURCE_CODE_ACCESS_REMINDER not in reminders_only
+    assert CAN_USE_TOOLS_REMINDER not in reminders_only
+
+
+def test_apply_capability_reminders_flags_independent_of_cwd_harness() -> None:
+    """Flag reminders toggle independently when cwd and harness stay fixed."""
+    cwd = "/fixed/repo"
+    harness = "none"
+    fixed_disk = disk_cwd_reminder(cwd)
+
+    source_only = apply_capability_reminders(
+        "brief",
+        CapabilityFlags(has_source_code_access=True, can_use_tools=False),
+        cwd=cwd,
+        harness=harness,
+    )
+    assert fixed_disk in source_only
+    assert NO_HARNESS_REMINDER in source_only
+    assert SOURCE_CODE_ACCESS_REMINDER in source_only
+    assert CAN_USE_TOOLS_REMINDER not in source_only
+
+    tools_only = apply_capability_reminders(
+        "brief",
+        CapabilityFlags(has_source_code_access=False, can_use_tools=True),
+        cwd=cwd,
+        harness=harness,
+    )
+    assert fixed_disk in tools_only
+    assert NO_HARNESS_REMINDER in tools_only
+    assert CAN_USE_TOOLS_REMINDER in tools_only
+    assert SOURCE_CODE_ACCESS_REMINDER not in tools_only
 
 
 def test_standing_system_text_formats_role_description_prompt() -> None:
