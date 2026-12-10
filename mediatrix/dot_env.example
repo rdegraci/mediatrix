@@ -1,7 +1,25 @@
-# Secrets for mediatrix (copied to app dir as .env on first run)
-# Provider API keys — set the key(s) matching the providers you use in Settings.
+# Secrets for mediatrix
+# Copied to app dir as .env when that file does not exist. Never overwritten later.
+# Fill values locally. Do not commit a live .env.
+#
+# Set the key(s) for the providers you use in Settings.
+# Loaded with override=False (existing process environment wins).
+
+# OpenAI — Required for: Built-In / None harness with OpenAI provider
+# Get key: https://platform.openai.com/api-keys
 OPENAI_API_KEY=
+
+# xAI / SpaceXSI — Required for: Built-In / None harness with xAI provider
+# Get key: https://console.x.ai
 XAI_API_KEY=
+
+# Anthropic — Required for: Built-In / None harness with Anthropic provider
+# Get key: https://console.anthropic.com
 # ANTHROPIC_API_KEY=
-# Optional fallback used when a provider-specific key is unset:
+
+# Optional fallback when a provider-specific key above is unset
+# (checked after OPENAI_API_KEY / XAI_API_KEY / ANTHROPIC_API_KEY per provider)
 # API_KEY=
+
+# Optional — Cursor Agent vendor harness CLI auth when not using `agent` login
+# CURSOR_API_KEY=
